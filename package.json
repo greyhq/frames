@@ -1,0 +1,31 @@
+{
+  "name": "frames",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal 120fps macOS infinite canvas for AI-driven UI exploration using your real project components.",
+  "bin": {
+    "frames": "./bin/frames"
+  },
+  "scripts": {
+    "dev": "bun engine/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "build:macos": "bash macos/scripts/bundle-app.sh",
+    "open": "bash macos/scripts/bundle-app.sh && open dist/Frames.app"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@vitejs/plugin-react": "^4.5.2",
+    "postcss": "^8.5.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.0",
+    "vite": "^6.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.3"
+  }
+}

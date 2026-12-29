@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+REPO_ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+
+WEB_MODE=false
+TARGET_DIR="."
+
+for arg in "$@"; do
+  if [ "$arg" = "--web" ]; then
+    WEB_MODE=true
+  else
+    TARGET_DIR="$arg"
+  fi
+done
+
+ABS_TARGET="$(cd "$TARGET_DIR" && pwd)"
+
+if [ "$WEB_MODE" = true ]; then
+  exec bun "$REPO_ROOT/engine/cli.ts" "$ABS_TARGET"
+fi
+
+APP_PATH="$REPO_ROOT/dist/Frames.app"
+if [ ! -d "$APP_PATH" ]; then
+  bash "$REPO_ROOT/macos/scripts/bundle-app.sh"
+fi
+
+open -n "$APP_PATH" --args "$ABS_TARGET"
