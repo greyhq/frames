@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <!-- Layer 0 (TOP in Icon Composer): Front hero frosted white frame -->
+  <rect x="136" y="168" width="236" height="236" rx="44" fill="#F8FAFC"/>
+  <!-- Layer 1 (MID): Luminous Apple cobalt accent frame offset top-right -->
+  <rect x="218" y="108" width="218" height="218" rx="42" fill="#3B82F6"/>
+  <!-- Layer 2 (BACK): Subtle silver/slate glass frame offset top-left -->
+  <rect x="76" y="118" width="218" height="218" rx="42" fill="#8E9AAF"/>
+</svg>

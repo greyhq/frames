@@ -1,5 +1,5 @@
 import { Component } from "react";
-import type { ErrorInfo, ReactNode } from "react";
+import type { ErrorInfo, ReactElement, ReactNode } from "react";
 import type { FrameDefinition } from "./types.ts";
 
 interface ErrorBoundaryState {
@@ -16,11 +16,11 @@ class FrameErrorBoundary extends Component<
     return { error };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // Error is rendered inline inside the frame surface.
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Rendered inline inside the frame surface.
   }
 
-  render() {
+  render(): ReactNode {
     if (this.state.error) {
       return (
         <div className="fr-frame-error">
@@ -46,7 +46,7 @@ export function FrameCard({
   appearance,
   rootClassName,
   showAppearanceBadge,
-}: FrameCardProps) {
+}: FrameCardProps): ReactElement {
   const width = frame.width ?? 1280;
   const heightLabel = frame.height ? `${width} × ${frame.height}` : `${width}px`;
   const surfaceClasses = [

@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Frames",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v15)
     ],
     products: [
         .executable(name: "Frames", targets: ["Frames"])
@@ -15,6 +15,7 @@ let package = Package(
             path: "Sources/Frames",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
                 .linkedFramework("WebKit")
             ]
         )

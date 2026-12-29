@@ -5,8 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MACOS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$MACOS_DIR/.." && pwd)"
 APP_DIR="$REPO_ROOT/dist/Frames.app"
+ICON_BUNDLE="$MACOS_DIR/assets/AppIcon.icon"
 
-echo "Building Frames (Swift release)…"
+echo "Building Frames (SwiftUI release)…"
 swift build --package-path "$MACOS_DIR" -c release
 
 BIN_PATH="$(swift build --package-path "$MACOS_DIR" -c release --show-bin-path)/Frames"
@@ -14,6 +15,22 @@ BIN_PATH="$(swift build --package-path "$MACOS_DIR" -c release --show-bin-path)/
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/Frames"
+
+if [ -d "$ICON_BUNDLE" ]; then
+  echo "Compiling Liquid Glass AppIcon.icon via actool…"
+  actool "$ICON_BUNDLE" \
+    --compile "$APP_DIR/Contents/Resources" \
+    --output-format human-readable-text \
+    --notices --warnings --errors \
+    --output-partial-info-plist "$MACOS_DIR/.build/icon-info.plist" \
+    --app-icon AppIcon \
+    --include-all-app-icons \
+    --enable-on-demand-resources NO \
+    --development-region en \
+    --target-device mac \
+    --minimum-deployment-target 15.0 \
+    --platform macosx >/dev/null
+fi
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -24,6 +41,10 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>Frames</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIconName</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>app.frames.desktop</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -37,7 +58,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
-  <string>14.0</string>
+  <string>15.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>FramesRepoRoot</key>

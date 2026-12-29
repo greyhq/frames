@@ -1,5 +1,5 @@
-/* Frames chrome & 120fps canvas styles — intentionally isolated with `.fr-*`
-   prefixes so they never collide with the opened project's Tailwind tokens. */
+/* Frames canvas styles — calm, quiet macOS studio surface with `.fr-*`
+   prefixes so styles never collide with the opened project's Tailwind CSS. */
 
 html,
 body,
@@ -14,9 +14,8 @@ body,
 }
 
 .fr-shell {
-  --fr-bg: #e7e7e9;
-  --fr-dot: rgba(0, 0, 0, 0.08);
-  --fr-chrome-bg: rgba(252, 252, 253, 0.78);
+  --fr-bg: #ececee;
+  --fr-chrome-bg: rgba(252, 252, 253, 0.82);
   --fr-chrome-border: rgba(0, 0, 0, 0.08);
   --fr-chrome-shadow:
     0 1px 2px rgba(0, 0, 0, 0.06),
@@ -27,7 +26,7 @@ body,
   --fr-chrome-active: rgba(0, 0, 0, 0.09);
   --fr-card-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 12px 36px rgba(0, 0, 0, 0.08);
+    0 12px 36px rgba(0, 0, 0, 0.07);
   --fr-label-fg: #52525b;
   --fr-label-muted: #8a8a93;
 
@@ -36,17 +35,14 @@ body,
   height: 100vh;
   overflow: hidden;
   background-color: var(--fr-bg);
-  background-image: radial-gradient(var(--fr-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable",
     "Inter", sans-serif;
 }
 
 .fr-shell[data-canvas-tone="dark"] {
-  --fr-bg: #111113;
-  --fr-dot: rgba(255, 255, 255, 0.075);
-  --fr-chrome-bg: rgba(28, 28, 31, 0.78);
+  --fr-bg: #161618;
+  --fr-chrome-bg: rgba(28, 28, 31, 0.82);
   --fr-chrome-border: rgba(255, 255, 255, 0.11);
   --fr-chrome-shadow:
     0 1px 2px rgba(0, 0, 0, 0.35),
@@ -57,16 +53,16 @@ body,
   --fr-chrome-active: rgba(255, 255, 255, 0.14);
   --fr-card-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 16px 44px rgba(0, 0, 0, 0.48);
+    0 16px 44px rgba(0, 0, 0, 0.45);
   --fr-label-fg: #c2c2cb;
   --fr-label-muted: #787882;
 }
 
-/* Frameless top HUD bar — leaves space on left for macOS traffic lights */
+/* Fallback web HUD (only shown in browser `--web` mode; hidden in native macOS SwiftUI app) */
 .fr-hud {
   position: fixed;
   top: 12px;
-  left: 84px;
+  left: 16px;
   right: 16px;
   z-index: 9000;
   display: flex;
@@ -147,7 +143,6 @@ body,
   min-width: 48px;
 }
 
-/* Page selector popover */
 .fr-menu-wrap {
   position: relative;
 }
@@ -224,28 +219,50 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* 120fps GPU-composited stage */
+/* 120fps infinite viewport.
+   Crucial for crisp Retina text: NO `will-change: transform` on the zoomed
+   layer (which causes WebKit to cache a blurry 1x texture when scaled > 1).
+   `.fr-pan` handles screen-space translation + transient gesture ratio;
+   `.fr-zoom` commits CSS `zoom` on settle so glyphs re-rasterize razor-sharp. */
 .fr-viewport {
   position: absolute;
   inset: 0;
   overflow: hidden;
   touch-action: none;
+  cursor: grab;
+}
+
+.fr-viewport[data-tool="hand"] .fr-frame-surface {
+  pointer-events: none;
+  user-select: none;
 }
 
 .fr-viewport[data-panning="true"] {
-  cursor: grabbing;
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.fr-viewport[data-panning="true"] .fr-frame-surface {
+  pointer-events: none;
 }
 
 .fr-viewport[data-space="true"] {
   cursor: grab;
 }
 
-.fr-stage {
+.fr-viewport[data-space="true"] .fr-frame-surface {
+  pointer-events: none;
+}
+
+.fr-pan {
   position: absolute;
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  will-change: transform;
+}
+
+.fr-zoom {
+  display: inline-block;
 }
 
 .fr-board-grid {
@@ -301,9 +318,16 @@ body,
   border-radius: 16px;
   overflow: clip;
   box-shadow: var(--fr-card-shadow);
-  contain: layout style paint;
   background-color: var(--background, #ffffff);
   color: var(--foreground, #171717);
+  font-family: var(
+    --font-sans,
+    -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    sans-serif
+  );
+  cursor: default;
 }
 
 .fr-frame-surface.dark {
@@ -318,6 +342,7 @@ body,
   color: var(--fr-label-muted);
   max-width: 68ch;
   padding: 2px 2px 0;
+  user-select: none;
 }
 
 .fr-frame-error {
@@ -328,6 +353,14 @@ body,
   color: #b91c1c;
   background: #fef2f2;
   white-space: pre-wrap;
+}
+
+/* Headless agent screenshot capture mode */
+.fr-capture-root {
+  display: inline-block;
+  padding: 0;
+  margin: 0;
+  background: transparent;
 }
 
 /* Empty state */

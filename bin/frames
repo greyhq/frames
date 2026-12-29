@@ -8,27 +8,62 @@ while [ -h "$SOURCE" ]; do
   [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
 done
 REPO_ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
-
-WEB_MODE=false
-TARGET_DIR="."
-
-for arg in "$@"; do
-  if [ "$arg" = "--web" ]; then
-    WEB_MODE=true
-  else
-    TARGET_DIR="$arg"
-  fi
-done
-
-ABS_TARGET="$(cd "$TARGET_DIR" && pwd)"
-
-if [ "$WEB_MODE" = true ]; then
-  exec bun "$REPO_ROOT/engine/cli.ts" "$ABS_TARGET"
-fi
-
 APP_PATH="$REPO_ROOT/dist/Frames.app"
-if [ ! -d "$APP_PATH" ]; then
-  bash "$REPO_ROOT/macos/scripts/bundle-app.sh"
-fi
 
-open -n "$APP_PATH" --args "$ABS_TARGET"
+ensure_app() {
+  if [ ! -d "$APP_PATH" ]; then
+    bash "$REPO_ROOT/macos/scripts/bundle-app.sh" >&2
+  fi
+}
+
+CMD="${1:-}"
+
+case "$CMD" in
+  screenshot)
+    shift
+    ensure_app
+    exec "$APP_PATH/Contents/MacOS/Frames" --screenshot "$@"
+    ;;
+  list)
+    shift
+    TARGET_DIR="${1:-.}"
+    ABS_TARGET="$(cd "$TARGET_DIR" && pwd)"
+    exec bun "$REPO_ROOT/engine/cli.ts" "$ABS_TARGET" --list
+    ;;
+  --help|-h|help)
+    cat <<'HELP'
+Frames — minimal 120fps macOS canvas for AI-driven UI exploration
+
+Usage:
+  frames [project-dir]                   Open project in Frames.app
+  frames list [project-dir]              Print discovered pages in .frames/ as JSON
+  frames screenshot [project-dir] [opts] Capture a Retina PNG of a frame or page
+  frames --web [project-dir]             Run engine in browser mode
+
+Screenshot options:
+  --page <id>           Page ID (path relative to .frames/ without extension)
+  --frame <id>          Specific frame ID inside the page (omit to capture whole page)
+  --theme <light|dark>  Appearance (default: light)
+  --scale <number>      Pixel scale factor (default: 2)
+  -o, --output <path>   Output PNG file path (required)
+HELP
+    exit 0
+    ;;
+  *)
+    WEB_MODE=false
+    TARGET_DIR="."
+    for arg in "$@"; do
+      if [ "$arg" = "--web" ]; then
+        WEB_MODE=true
+      else
+        TARGET_DIR="$arg"
+      fi
+    done
+    ABS_TARGET="$(cd "$TARGET_DIR" && pwd)"
+    if [ "$WEB_MODE" = true ]; then
+      exec bun "$REPO_ROOT/engine/cli.ts" "$ABS_TARGET"
+    fi
+    ensure_app
+    open -n "$APP_PATH" --args "$ABS_TARGET"
+    ;;
+esac

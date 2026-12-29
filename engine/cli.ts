@@ -16,6 +16,7 @@ function parseArgs(argv: string[]) {
   let projectDir = process.cwd();
   let port = 0;
   let jsonMode = false;
+  let listMode = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -24,12 +25,14 @@ function parseArgs(argv: string[]) {
       i += 1;
     } else if (arg === "--json") {
       jsonMode = true;
+    } else if (arg === "--list") {
+      listMode = true;
     } else if (arg && !arg.startsWith("-")) {
       projectDir = arg;
     }
   }
 
-  return { projectDir, port, jsonMode };
+  return { projectDir, port, jsonMode, listMode };
 }
 
 /**
@@ -74,11 +77,49 @@ async function findFreePort(): Promise<number> {
 }
 
 async function main() {
-  const { projectDir, port: requestedPort, jsonMode } = parseArgs(
+  const { projectDir, port: requestedPort, jsonMode, listMode } = parseArgs(
     process.argv.slice(2),
   );
-  const port = requestedPort || (await findFreePort());
   const config = resolveFramesConfig(projectDir);
+
+  if (listMode) {
+    const pages: Array<{ id: string; relPath: string; folder: string }> = [];
+    function walk(dir: string): void {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(tsx|jsx)$/.test(entry.name) && !/\.test\.(tsx|jsx)$/.test(entry.name)) {
+          const relPath = path.relative(config.framesDir, full).split(path.sep).join("/");
+          const folder = path.dirname(relPath) === "." ? "" : path.dirname(relPath);
+          pages.push({
+            id: relPath.replace(/\.(tsx|jsx)$/, ""),
+            relPath,
+            folder,
+          });
+        }
+      }
+    }
+    walk(config.framesDir);
+    pages.sort((a, b) => a.id.localeCompare(b.id));
+    process.stdout.write(
+      JSON.stringify(
+        {
+          projectName: config.projectName,
+          projectRoot: config.projectRoot,
+          framesDir: config.framesDir,
+          pages,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    return;
+  }
+
+  const port = requestedPort || (await findFreePort());
 
   const reactDir = resolvePackageDir("react", config.projectRoot);
   const reactDomDir = resolvePackageDir("react-dom", config.projectRoot);

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 export type FrameThemeMode = "light" | "dark" | "both";
+export type CanvasToolMode = "interact" | "hand";
 
 export interface FrameDefinition {
   /** Stable identifier within the page. */
@@ -51,6 +52,20 @@ export interface ProjectInfo {
   configFilePath: string | null;
 }
 
+export interface SerializedPageSummary {
+  id: string;
+  title: string;
+  folder: string;
+  relPath: string;
+  frameCount: number;
+  frames: Array<{
+    id: string;
+    title: string;
+    width: number;
+    height: number | null;
+  }>;
+}
+
 export interface FramesBridge {
   zoomIn: () => void;
   zoomOut: () => void;
@@ -58,10 +73,21 @@ export interface FramesBridge {
   zoomToFit: () => void;
   cycleTheme: () => void;
   setTheme: (mode: FrameThemeMode) => void;
+  selectPage: (pageId: string) => void;
+  setTool: (tool: CanvasToolMode) => void;
+}
+
+interface WebKitMessageHandler {
+  postMessage: (body: unknown) => void;
 }
 
 declare global {
   interface Window {
     __frames?: FramesBridge;
+    webkit?: {
+      messageHandlers?: {
+        frames?: WebKitMessageHandler;
+      };
+    };
   }
 }
