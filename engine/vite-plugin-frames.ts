@@ -78,33 +78,73 @@ function getLatestHelperMtimeMs(framesDir: string): number {
   return latest;
 }
 
-function generateManifestModule(config: ResolvedFramesConfig): string {
+interface ManifestPageSpec {
+  id: string;
+  relPath: string;
+  folder: string;
+  fallbackTitle: string;
+  mtimeMs: number;
+  importUrl: string;
+}
+
+interface ManifestProvidersSpec {
+  relPath: string;
+  importUrl: string;
+}
+
+function buildManifestSpecs(
+  config: ResolvedFramesConfig,
+  fileRevisions: Map<string, number>,
+  helperRevision: number,
+): {
+  pages: ManifestPageSpec[];
+  providers: ManifestProvidersSpec | null;
+} {
   const files = discoverFrameFiles(config.framesDir);
   const providersFile = findProvidersFile(config.framesDir);
   const helperMtime = Math.trunc(getLatestHelperMtimeMs(config.framesDir));
 
-  const pageEntries = files.map((absPath) => {
+  const pages: ManifestPageSpec[] = files.map((absPath) => {
     const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
     const folder = path.dirname(relPath) === "." ? "" : path.dirname(relPath);
     const stat = fs.statSync(absPath);
     const id = relPath.replace(/\.(tsx|jsx)$/, "");
     const ver = Math.max(Math.trunc(stat.mtimeMs), helperMtime);
+    const rev = (fileRevisions.get(absPath) ?? 0) + helperRevision;
     return {
       id,
       relPath,
       folder,
       fallbackTitle: toDisplayLabel(relPath),
       mtimeMs: stat.mtimeMs,
-      importUrl: `${toViteFsPath(absPath)}?t=${ver}`,
+      importUrl: `${toViteFsPath(absPath)}?t=${ver}&r=${rev}`,
     };
   });
 
-  const providersUrl = providersFile
-    ? `${toViteFsPath(providersFile)}?t=${Math.max(Math.trunc(fs.statSync(providersFile).mtimeMs), helperMtime)}`
-    : null;
-  const providersRelPath = providersFile
-    ? path.relative(config.framesDir, providersFile).split(path.sep).join("/")
-    : null;
+  let providers: ManifestProvidersSpec | null = null;
+  if (providersFile) {
+    const relPath = path.relative(config.framesDir, providersFile).split(path.sep).join("/");
+    const ver = Math.max(Math.trunc(fs.statSync(providersFile).mtimeMs), helperMtime);
+    const rev = (fileRevisions.get(providersFile) ?? 0) + helperRevision;
+    providers = {
+      relPath,
+      importUrl: `${toViteFsPath(providersFile)}?t=${ver}&r=${rev}`,
+    };
+  }
+
+  return { pages, providers };
+}
+
+function generateManifestModule(
+  config: ResolvedFramesConfig,
+  fileRevisions: Map<string, number>,
+  helperRevision: number,
+): string {
+  const { pages: pageEntries, providers } = buildManifestSpecs(
+    config,
+    fileRevisions,
+    helperRevision,
+  );
 
   return `async function fetchCompileError(relPath, fallbackErr) {
   try {
@@ -122,7 +162,7 @@ function generateManifestModule(config: ResolvedFramesConfig): string {
   };
 }
 
-async function safeLoadModule(url, relPath) {
+export async function safeLoadModule(url, relPath) {
   try {
     const mod = await import(/* @vite-ignore */ url);
     return { module: mod, compileError: null };
@@ -131,11 +171,11 @@ async function safeLoadModule(url, relPath) {
   }
 }
 
-const providersLoaded = ${
-    providersUrl && providersRelPath
-      ? `await safeLoadModule(${JSON.stringify(providersUrl)}, ${JSON.stringify(providersRelPath)})`
-      : "{ module: { default: null }, compileError: null }"
-  };
+export const providersSpec = ${JSON.stringify(providers)};
+
+const providersLoaded = providersSpec
+  ? await safeLoadModule(providersSpec.importUrl, providersSpec.relPath)
+  : { module: { default: null }, compileError: null };
 
 export const Providers = providersLoaded.module?.default ?? null;
 export const providersError = providersLoaded.compileError;
@@ -148,7 +188,7 @@ export const project = ${JSON.stringify({
     configFilePath: config.configFilePath,
   })};
 
-const pageSpecs = ${JSON.stringify(pageEntries)};
+export const pageSpecs = ${JSON.stringify(pageEntries)};
 
 export const pages = await Promise.all(
   pageSpecs.map(async (spec) => {
@@ -347,6 +387,100 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
   const cssCompiles: CssCompileStats[] = [];
   const httpTimings: Array<{ url: string; ms: number; status: number }> = [];
   let lastCssCacheKey = "";
+  const fileRevisions = new Map<string, number>();
+  let helperRevision = 0;
+  let pendingUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+  const framesDirPrefix = config.framesDir.endsWith(path.sep)
+    ? config.framesDir
+    : config.framesDir + path.sep;
+
+  function isInsideFramesDir(absPath: string): boolean {
+    return absPath === config.framesDir || absPath.startsWith(framesDirPrefix);
+  }
+
+  function isPageFile(absPath: string): string | null {
+    if (!isInsideFramesDir(absPath) || !/\.(tsx|jsx)$/.test(absPath)) {
+      return null;
+    }
+    const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
+    if (relPath.split("/").some((seg) => seg.startsWith("_") || seg.startsWith("."))) {
+      return null;
+    }
+    return relPath.replace(/\.(tsx|jsx)$/, "");
+  }
+
+  function isHelperFile(absPath: string): boolean {
+    if (!isInsideFramesDir(absPath) || !/\.(tsx|jsx|ts|js)$/.test(absPath)) {
+      return false;
+    }
+    const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
+    return relPath.split("/").some((seg) => seg.startsWith("_"));
+  }
+
+  function markAutoPageEditing(pageId: string) {
+    const now = Date.now();
+    transientEntries = transientEntries.filter((e) => e.id !== `file:${pageId}`);
+    transientEntries.push({
+      id: `file:${pageId}`,
+      pageId,
+      scope: "page",
+      label: "Editing",
+      status: "editing",
+      updatedAt: now,
+      expiresAt: now + 3200,
+    });
+    broadcastActivities();
+  }
+
+  async function flushLiveUpdate() {
+    if (!server) {
+      return;
+    }
+    // Recompile Tailwind CSS in-place only when candidate class tokens actually changed.
+    const nextCssKey = computeProjectCssCacheKey(config);
+    if (nextCssKey !== lastCssCacheKey) {
+      try {
+        lastCssCacheKey = nextCssKey;
+        const css = await compileProjectCss(config, resolvedProjectCssId, (stats) => {
+          if (perfEnabled) cssCompiles.push(stats);
+        });
+        const cssMod = server.moduleGraph.getModuleById(resolvedProjectCssId);
+        if (cssMod) {
+          server.moduleGraph.invalidateModule(cssMod);
+        }
+        server.ws.send({
+          type: "custom",
+          event: "frames:css-update",
+          data: { css },
+        });
+      } catch {
+        // ignore transient CSS errors during incomplete saves
+      }
+    }
+
+    // Invalidate manifest module for fresh browser reloads, and push a zero-reload update over WS.
+    const manifestMod = server.moduleGraph.getModuleById(RESOLVED_MANIFEST_ID);
+    if (manifestMod) {
+      server.moduleGraph.invalidateModule(manifestMod);
+    }
+
+    const specs = buildManifestSpecs(config, fileRevisions, helperRevision);
+    server.ws.send({
+      type: "custom",
+      event: "frames:pages-update",
+      data: specs,
+    });
+  }
+
+  function scheduleLiveUpdate() {
+    if (pendingUpdateTimer) {
+      clearTimeout(pendingUpdateTimer);
+    }
+    pendingUpdateTimer = setTimeout(() => {
+      pendingUpdateTimer = null;
+      void flushLiveUpdate();
+    }, 25);
+  }
 
   function getMergedActivities(): LiveActivityEntry[] {
     const now = Date.now();
@@ -375,22 +509,35 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
     });
   }
 
-  function invalidateManifest() {
-    if (!server) {
-      return;
-    }
-    const mod = server.moduleGraph.getModuleById(RESOLVED_MANIFEST_ID);
-    if (mod) {
-      server.moduleGraph.invalidateModule(mod);
-      void server.reloadModule(mod);
-    } else {
-      server.ws.send({ type: "full-reload" });
-    }
-  }
-
   return {
     name: "frames-engine",
     enforce: "pre",
+
+    handleHotUpdate(ctx) {
+      if (ctx.file === activityPath) {
+        broadcastActivities();
+        return [];
+      }
+      if (!isInsideFramesDir(ctx.file)) {
+        return;
+      }
+      if (/\.(tsx|jsx|ts|js)$/.test(ctx.file)) {
+        for (const mod of ctx.modules) {
+          ctx.server.moduleGraph.invalidateModule(mod);
+        }
+        fileRevisions.set(ctx.file, (fileRevisions.get(ctx.file) ?? 0) + 1);
+        if (isHelperFile(ctx.file)) {
+          helperRevision += 1;
+        }
+        const pageId = isPageFile(ctx.file);
+        if (pageId) {
+          markAutoPageEditing(pageId);
+        }
+        scheduleLiveUpdate();
+      }
+      // Return [] so Vite NEVER triggers a full-page reload for .frames/ edits.
+      return [];
+    },
 
     transformIndexHtml(html, ctx) {
       if (ctx.originalUrl?.includes("capture=1")) {
@@ -485,75 +632,29 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
         });
       }
 
-      const isPageFile = (absPath: string): string | null => {
-        if (!absPath.startsWith(config.framesDir) || !/\.(tsx|jsx)$/.test(absPath)) {
-          return null;
-        }
-        const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
-        if (relPath.split("/").some((seg) => seg.startsWith("_") || seg.startsWith("."))) {
-          return null;
-        }
-        return relPath.replace(/\.(tsx|jsx)$/, "");
-      };
-
-      const markAutoPageEditing = (pageId: string) => {
-        const now = Date.now();
-        transientEntries = transientEntries.filter((e) => e.id !== `file:${pageId}`);
-        transientEntries.push({
-          id: `file:${pageId}`,
-          pageId,
-          scope: "page",
-          label: "Editing",
-          status: "editing",
-          updatedAt: now,
-          expiresAt: now + 3200,
-        });
-        broadcastActivities();
-      };
-
       const handleStructuralFsEvent = (changedPath: string) => {
         if (changedPath === activityPath) {
           broadcastActivities();
           return;
         }
-        if (!changedPath.startsWith(config.framesDir)) {
+        if (!isInsideFramesDir(changedPath)) {
           return;
         }
-        if (/\.(tsx|jsx)$/.test(changedPath)) {
+        if (/\.(tsx|jsx|ts|js)$/.test(changedPath)) {
+          fileRevisions.set(changedPath, (fileRevisions.get(changedPath) ?? 0) + 1);
+          if (isHelperFile(changedPath)) {
+            helperRevision += 1;
+          }
           const pageId = isPageFile(changedPath);
           if (pageId && fs.existsSync(changedPath)) {
             markAutoPageEditing(pageId);
           }
-          invalidateManifest();
-        }
-      };
-
-      const handleChangeEvent = (changedPath: string) => {
-        if (changedPath === activityPath) {
-          broadcastActivities();
-          return;
-        }
-        if (changedPath.startsWith(config.framesDir) && /\.(tsx|jsx|ts|js)$/.test(changedPath)) {
-          const pageId = isPageFile(changedPath);
-          if (pageId) {
-            markAutoPageEditing(pageId);
-          }
-          // Only recompile Tailwind utilities if candidate class tokens actually changed.
-          const nextCssKey = computeProjectCssCacheKey(config);
-          if (nextCssKey !== lastCssCacheKey) {
-            const cssMod = server?.moduleGraph.getModuleById(resolvedProjectCssId);
-            if (cssMod && server) {
-              server.moduleGraph.invalidateModule(cssMod);
-              void server.reloadModule(cssMod);
-            }
-          }
-          invalidateManifest();
+          scheduleLiveUpdate();
         }
       };
 
       devServer.watcher.on("add", handleStructuralFsEvent);
       devServer.watcher.on("unlink", handleStructuralFsEvent);
-      devServer.watcher.on("change", handleChangeEvent);
     },
 
     async resolveId(id, importer, options) {
@@ -607,7 +708,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
     async load(id) {
       if (id === RESOLVED_MANIFEST_ID) {
-        return generateManifestModule(config);
+        return generateManifestModule(config, fileRevisions, helperRevision);
       }
       if (id === resolvedProjectCssId) {
         lastCssCacheKey = computeProjectCssCacheKey(config);

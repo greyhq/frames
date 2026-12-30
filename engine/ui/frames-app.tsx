@@ -316,10 +316,14 @@ export function FramesApp({
     };
   }, [captureParams]);
 
-  // Fit artboards cleanly on initial page load or when switching pages (never reset on theme toggle or HMR edit).
+  // Fit artboards cleanly on initial page load, page switch, or recovery from a compile error
+  // (never reset on theme toggle or normal HMR edit).
   const activePageIdForFit = activePage?.id ?? "";
+  const hasActiveCanvas = Boolean(
+    activePage && !activePage.compileError && activeFrames.length > 0,
+  );
   useEffect(() => {
-    if (captureParams || !activePageIdForFit) {
+    if (captureParams || !activePageIdForFit || !hasActiveCanvas) {
       return;
     }
     let cancelled = false;
@@ -338,7 +342,7 @@ export function FramesApp({
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [activePageIdForFit, captureParams]);
+  }, [activePageIdForFit, captureParams, hasActiveCanvas]);
 
   useEffect(() => {
     if (activePage) {
