@@ -1,22 +1,28 @@
 import fs from "node:fs";
-import net from "node:net";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
-import react from "@vitejs/plugin-react";
-import tailwindcssPostcss from "@tailwindcss/postcss";
-import { resolveFramesConfig } from "./config.ts";
-import { framesVitePlugin } from "./vite-plugin-frames.ts";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const framesRepoRoot = path.resolve(__dirname, "..");
+import {
+  getFramesContext,
+  initFramesProject,
+  listFramesPages,
+  runFramesHook,
+  startFramesServer,
+  updateFramesActivity,
+} from "./runtime.ts";
 
 function parseArgs(argv: string[]) {
   let projectDir = process.cwd();
   let port = 0;
   let jsonMode = false;
   let listMode = false;
+  let initMode = false;
+  let contextMode = false;
+  let activityAction: "start" | "clear" | null = null;
+  let hookPhase: "pre" | "post" | null = null;
+  let hookFilePath: string | undefined;
+  let pageId: string | undefined;
+  let frameId: string | undefined;
+  let blockId: string | undefined;
+  let label: string | undefined;
+  let ttlSeconds = 30;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -27,174 +33,134 @@ function parseArgs(argv: string[]) {
       jsonMode = true;
     } else if (arg === "--list") {
       listMode = true;
+    } else if (arg === "--init") {
+      initMode = true;
+    } else if (arg === "--context") {
+      contextMode = true;
+    } else if (
+      arg === "--activity" &&
+      (argv[i + 1] === "start" || argv[i + 1] === "clear")
+    ) {
+      activityAction = argv[i + 1] as "start" | "clear";
+      i += 1;
+    } else if (
+      arg === "--hook" &&
+      (argv[i + 1] === "pre" || argv[i + 1] === "post")
+    ) {
+      hookPhase = argv[i + 1] as "pre" | "post";
+      i += 1;
+      if (argv[i + 1] && !argv[i + 1]!.startsWith("-")) {
+        hookFilePath = argv[i + 1];
+        i += 1;
+      }
+    } else if (arg === "--page" && argv[i + 1]) {
+      pageId = argv[i + 1];
+      i += 1;
+    } else if (arg === "--frame" && argv[i + 1]) {
+      frameId = argv[i + 1];
+      i += 1;
+    } else if (arg === "--block" && argv[i + 1]) {
+      blockId = argv[i + 1];
+      i += 1;
+    } else if (arg === "--label" && argv[i + 1]) {
+      label = argv[i + 1];
+      i += 1;
+    } else if (arg === "--ttl" && argv[i + 1]) {
+      ttlSeconds = Math.max(1, Number.parseInt(argv[i + 1]!, 10) || 30);
+      i += 1;
     } else if (arg && !arg.startsWith("-")) {
       projectDir = arg;
     }
   }
 
-  return { projectDir, port, jsonMode, listMode };
-}
-
-/**
- * Resolves a package from the target project first (so we never end up with
- * duplicate React instances between Frames and the opened repo), falling back
- * to Frames's own dependencies.
- */
-function resolvePackageDir(pkgName: string, projectRoot: string): string | null {
-  const candidates = [
-    path.join(projectRoot, "package.json"),
-    path.join(projectRoot, "apps", "web", "package.json"),
-    path.join(projectRoot, "packages", "ui", "package.json"),
-    path.join(framesRepoRoot, "package.json"),
-  ];
-
-  for (const pkgJson of candidates) {
-    if (!fs.existsSync(pkgJson)) {
-      continue;
-    }
-    try {
-      const req = createRequire(pkgJson);
-      const resolved = req.resolve(`${pkgName}/package.json`);
-      return path.dirname(resolved);
-    } catch {
-      // try next candidate
-    }
-  }
-  return null;
-}
-
-async function findFreePort(): Promise<number> {
-  return await new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      const port = addr && typeof addr === "object" ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
+  return {
+    projectDir,
+    port,
+    jsonMode,
+    listMode,
+    initMode,
+    contextMode,
+    activityAction,
+    hookPhase,
+    hookFilePath,
+    pageId,
+    frameId,
+    blockId,
+    label,
+    ttlSeconds,
+  };
 }
 
 async function main() {
-  const { projectDir, port: requestedPort, jsonMode, listMode } = parseArgs(
-    process.argv.slice(2),
-  );
-  const config = resolveFramesConfig(projectDir);
+  const args = parseArgs(process.argv.slice(2));
 
-  if (listMode) {
-    const pages: Array<{ id: string; relPath: string; folder: string }> = [];
-    function walk(dir: string): void {
-      if (!fs.existsSync(dir)) return;
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(full);
-        } else if (/\.(tsx|jsx)$/.test(entry.name) && !/\.test\.(tsx|jsx)$/.test(entry.name)) {
-          const relPath = path.relative(config.framesDir, full).split(path.sep).join("/");
-          const folder = path.dirname(relPath) === "." ? "" : path.dirname(relPath);
-          pages.push({
-            id: relPath.replace(/\.(tsx|jsx)$/, ""),
-            relPath,
-            folder,
-          });
-        }
-      }
-    }
-    walk(config.framesDir);
-    pages.sort((a, b) => a.id.localeCompare(b.id));
-    process.stdout.write(
-      JSON.stringify(
-        {
-          projectName: config.projectName,
-          projectRoot: config.projectRoot,
-          framesDir: config.framesDir,
-          pages,
-        },
-        null,
-        2,
-      ) + "\n",
-    );
+  if (args.initMode) {
+    const result = initFramesProject(args.projectDir);
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
   }
 
-  const port = requestedPort || (await findFreePort());
-
-  const reactDir = resolvePackageDir("react", config.projectRoot);
-  const reactDomDir = resolvePackageDir("react-dom", config.projectRoot);
-
-  const aliasEntries: Array<{ find: string | RegExp; replacement: string }> = [
-    ...config.aliases,
-  ];
-  if (reactDir) {
-    aliasEntries.push({ find: /^react$/, replacement: reactDir });
-    aliasEntries.push({ find: /^react\//, replacement: reactDir + path.sep });
-  }
-  if (reactDomDir) {
-    aliasEntries.push({ find: /^react-dom$/, replacement: reactDomDir });
-    aliasEntries.push({ find: /^react-dom\//, replacement: reactDomDir + path.sep });
+  if (args.contextMode) {
+    const result = getFramesContext(args.projectDir);
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
   }
 
-  const server = await createServer({
-    root: __dirname,
-    configFile: false,
-    logLevel: jsonMode ? "silent" : "info",
-    clearScreen: false,
-    plugins: [framesVitePlugin(config), react()],
-    css: {
-      postcss: {
-        plugins: [
-          tailwindcssPostcss({
-            base: config.projectRoot,
-          }),
-        ],
-      },
-    },
-    resolve: {
-      alias: aliasEntries,
-      dedupe: ["react", "react-dom"],
-    },
-    server: {
-      host: "127.0.0.1",
-      port,
-      strictPort: port !== 0,
-      fs: {
-        strict: false,
-        allow: [framesRepoRoot, config.projectRoot],
-      },
-    },
-    optimizeDeps: {
-      // Ensure React is pre-bundled cleanly from the single resolved copy.
-      include: ["react", "react-dom", "react-dom/client"],
-    },
+  if (args.hookPhase) {
+    let rawInput = args.hookFilePath ?? "";
+    if (!rawInput && !process.stdin.isTTY) {
+      try {
+        rawInput = fs.readFileSync(0, "utf8");
+      } catch {
+        rawInput = "";
+      }
+    }
+    runFramesHook(args.hookPhase, rawInput);
+    return;
+  }
+
+  if (args.activityAction) {
+    const result = updateFramesActivity(args.projectDir, args.activityAction, {
+      pageId: args.pageId,
+      frameId: args.frameId,
+      blockId: args.blockId,
+      label: args.label,
+      ttlSeconds: args.ttlSeconds,
+    });
+    process.stdout.write(JSON.stringify(result) + "\n");
+    return;
+  }
+
+  if (args.listMode) {
+    const result = listFramesPages(args.projectDir);
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
+  }
+
+  const started = await startFramesServer(args.projectDir, {
+    port: args.port,
+    silent: args.jsonMode,
   });
 
-  await server.listen();
-  const address = server.httpServer?.address();
-  const actualPort =
-    address && typeof address === "object" ? address.port : port;
-  const url = `http://127.0.0.1:${actualPort}`;
-
-  if (jsonMode) {
+  if (args.jsonMode) {
     process.stdout.write(
       JSON.stringify({
         event: "ready",
-        url,
-        port: actualPort,
-        projectName: config.projectName,
-        projectRoot: config.projectRoot,
-        framesDir: config.framesDir,
+        url: started.url,
+        port: started.port,
+        projectName: started.projectName,
+        projectRoot: started.projectRoot,
+        framesDir: started.framesDir,
       }) + "\n",
     );
   } else {
-    console.log(`\n  Frames ready for ${config.projectName}`);
-    console.log(`  Canvas:  ${url}`);
-    console.log(`  Folder:  ${config.framesDir}\n`);
+    console.log(`\n  Frames ready for ${started.projectName}`);
+    console.log(`  Canvas:  ${started.url}`);
+    console.log(`  Folder:  ${started.framesDir}\n`);
   }
 
   const shutdown = async () => {
-    await server.close();
+    await started.close();
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown());

@@ -2,20 +2,31 @@
   "name": "frames",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "author": "Grey Intelligence AS <support@grey.app>",
   "type": "module",
-  "description": "Minimal 120fps macOS infinite canvas for AI-driven UI exploration using your real project components.",
+  "description": "Local macOS canvas for exploring real React/Tailwind components in a gitignored .frames/ folder.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/greyhq/frames.git"
+  },
   "bin": {
     "frames": "./bin/frames"
   },
   "scripts": {
     "dev": "bun engine/cli.ts",
     "typecheck": "tsc --noEmit",
-    "build:macos": "bash macos/scripts/bundle-app.sh",
-    "open": "bash macos/scripts/bundle-app.sh && open dist/Frames.app"
+    "test": "bun test",
+    "build:desktop": "bash desktop/scripts/bundle-app.sh",
+    "build:release": "FRAMES_STANDALONE=1 bash desktop/scripts/bundle-app.sh",
+    "build:macos": "bash desktop/scripts/bundle-app.sh",
+    "test:e2e": "bun scripts/e2e-verify.ts",
+    "perf": "bun scripts/perf-bench.ts",
+    "open": "bash desktop/scripts/bundle-app.sh && open -n dist/Frames.app"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.1.0",
-    "@vitejs/plugin-react": "^4.5.2",
+    "motion": "^15.0.3",
     "postcss": "^8.5.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -26,6 +37,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "electron": "^45.8.2",
     "typescript": "^5.8.3"
   }
 }

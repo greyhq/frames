@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
 export type FrameThemeMode = "light" | "dark" | "both";
-export type CanvasToolMode = "interact" | "hand";
 
 export interface FrameDefinition {
   /** Stable identifier within the page. */
   id: string;
   /** Short label rendered above the frame. */
   title: string;
+  /** Optional section label to organize frames into labeled canvas rows. */
+  group?: string;
   /** Optional one-line note rendered below the frame. */
   note?: string;
   /** Frame viewport width in pixels (defaults to 1280). */
@@ -27,7 +28,9 @@ export interface FramesPageModule {
   title?: string;
   /** Optional default theme mode for this page. */
   defaultTheme?: FrameThemeMode;
-  /** Ordered list of frames laid out side by side on this canvas page. */
+  /** Optional fixed number of frames per row (defaults to automatic width-based wrapping). */
+  columns?: number;
+  /** Ordered list of frames laid out on this canvas page. */
   frames?: FrameDefinition[];
   /** Alias for `frames` for ergonomics (`export const boards = [...]`). */
   boards?: FrameDefinition[];
@@ -66,28 +69,82 @@ export interface SerializedPageSummary {
   }>;
 }
 
+export interface SafeInsets {
+  top: number;
+  leading: number;
+  bottom: number;
+  trailing: number;
+}
+
+export interface ViewportSnapshot {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface LiveActivityEntry {
+  id: string;
+  pageId?: string;
+  frameId?: string;
+  blockId?: string;
+  scope?: "page" | "frame";
+  label?: string;
+  status: "editing" | "updated";
+  updatedAt: number;
+  expiresAt: number;
+}
+
+export interface UpdateStatusPayload {
+  status: "available" | "downloading";
+  latestVersion: string;
+  releaseUrl?: string;
+  error?: string;
+}
+
+export interface FramesDesktopAPI {
+  isDesktop: boolean;
+  platform: string;
+  openProjectDialog: () => Promise<string | null>;
+  revealFramesFolder: () => Promise<void>;
+  openProjectPath: (dirPath: string) => Promise<void>;
+  checkForUpdates: () => Promise<unknown>;
+  installUpdate: () => Promise<unknown>;
+  copyFramePng: (opts: {
+    pageId: string;
+    frameId: string;
+    theme: "light" | "dark";
+  }) => Promise<{ ok: boolean; width?: number; height?: number; error?: string }>;
+  copyText: (text: string) => Promise<{ ok: boolean }>;
+  setThemeTone: (tone: "light" | "dark") => void;
+  onCommand: (listener: (command: string) => void) => () => void;
+  onUpdateStatus: (listener: (payload: UpdateStatusPayload) => void) => () => void;
+}
+
 export interface FramesBridge {
+  setTheme: (mode: FrameThemeMode) => void;
+  cycleTheme: () => void;
+  selectPage: (pageId: string) => void;
+  setInteractive: (enabled: boolean) => void;
+  setSafeInsets: (insets: SafeInsets) => void;
+  getSafeInsets: () => SafeInsets;
+  zoomBy: (factor: number, clientX: number, clientY: number) => void;
+  zoomTo: (
+    targetZoom: number,
+    clientX?: number,
+    clientY?: number,
+    animated?: boolean,
+  ) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   zoomReset: () => void;
-  zoomToFit: () => void;
-  cycleTheme: () => void;
-  setTheme: (mode: FrameThemeMode) => void;
-  selectPage: (pageId: string) => void;
-  setTool: (tool: CanvasToolMode) => void;
-}
-
-interface WebKitMessageHandler {
-  postMessage: (body: unknown) => void;
+  zoomToFit: (animated?: boolean) => void;
+  panBy: (dx: number, dy: number) => void;
+  getViewport: () => ViewportSnapshot;
 }
 
 declare global {
   interface Window {
     __frames?: FramesBridge;
-    webkit?: {
-      messageHandlers?: {
-        frames?: WebKitMessageHandler;
-      };
-    };
+    framesDesktop?: FramesDesktopAPI;
   }
 }

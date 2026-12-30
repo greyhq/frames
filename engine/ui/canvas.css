@@ -1,275 +1,170 @@
-/* Frames canvas styles — calm, quiet macOS studio surface with `.fr-*`
-   prefixes so styles never collide with the opened project's Tailwind CSS. */
+/* Frames canvas styles — true 120fps 2D transform infinite canvas.
+   - Viewport is fixed (`overflow: hidden`) with ZERO scrollbars.
+   - Stage uses pure 2D `transform: translate(x, y) scale(z)` with NO
+     `will-change: transform` and NO `translate3d`, so WebKit keeps atomic
+     120fps pan/zoom AND automatically re-rasterizes vector text razor-sharp
+     at 250%+ without breaking CSS `container-type`/`cqi` or triggering
+     WebKit `pageZoom` tile culling.
+   - Frames are non-interactive and non-selectable by default so dragging
+     anywhere on the canvas pans 1:1 in screen pixels at every zoom level. */
 
 html,
-body,
-#frames-root {
+body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  overscroll-behavior: none;
+  background-color: #ececee;
   -webkit-font-smoothing: antialiased;
+}
+
+html[data-canvas-tone="dark"],
+html[data-canvas-tone="dark"] body {
+  background-color: #18181a;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-canvas-tone="light"]),
+  html:not([data-canvas-tone="light"]) body {
+    background-color: #18181a;
+  }
 }
 
 .fr-shell {
   --fr-bg: #ececee;
-  --fr-chrome-bg: rgba(252, 252, 253, 0.82);
+  --fr-card-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.065),
+    0 12px 36px rgba(0, 0, 0, 0.065);
+  --fr-label-fg: #52525b;
+  --fr-label-muted: #8a8a93;
+  --fr-chrome-bg: rgba(252, 252, 253, 0.84);
   --fr-chrome-border: rgba(0, 0, 0, 0.08);
   --fr-chrome-shadow:
     0 1px 2px rgba(0, 0, 0, 0.06),
     0 8px 24px rgba(0, 0, 0, 0.07);
   --fr-chrome-fg: #141416;
   --fr-chrome-muted: #66666e;
-  --fr-chrome-hover: rgba(0, 0, 0, 0.055);
-  --fr-chrome-active: rgba(0, 0, 0, 0.09);
-  --fr-card-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 12px 36px rgba(0, 0, 0, 0.07);
-  --fr-label-fg: #52525b;
-  --fr-label-muted: #8a8a93;
+  --fr-edit-accent: #007aff;
+  --fr-edit-glow: rgba(0, 122, 255, 0.22);
+  --fr-edit-fill: rgba(0, 122, 255, 0.06);
+  --fr-updated-accent: #22c55e;
+  --fr-updated-glow: rgba(34, 197, 94, 0.2);
 
-  position: relative;
-  width: 100vw;
-  height: 100vh;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
   background-color: var(--fr-bg);
+  color: var(--fr-chrome-fg);
+  color-scheme: light;
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable",
     "Inter", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .fr-shell[data-canvas-tone="dark"] {
-  --fr-bg: #161618;
-  --fr-chrome-bg: rgba(28, 28, 31, 0.82);
+  --fr-bg: #18181a;
+  color-scheme: dark;
+  --fr-card-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 16px 44px rgba(0, 0, 0, 0.48);
+  --fr-label-fg: #c2c2cb;
+  --fr-label-muted: #787882;
+  --fr-chrome-bg: rgba(28, 28, 31, 0.84);
   --fr-chrome-border: rgba(255, 255, 255, 0.11);
   --fr-chrome-shadow:
     0 1px 2px rgba(0, 0, 0, 0.35),
     0 12px 32px rgba(0, 0, 0, 0.4);
   --fr-chrome-fg: #f4f4f6;
   --fr-chrome-muted: #9898a2;
-  --fr-chrome-hover: rgba(255, 255, 255, 0.08);
-  --fr-chrome-active: rgba(255, 255, 255, 0.14);
-  --fr-card-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 16px 44px rgba(0, 0, 0, 0.45);
-  --fr-label-fg: #c2c2cb;
-  --fr-label-muted: #787882;
+  --fr-edit-accent: #3898ff;
+  --fr-edit-glow: rgba(56, 152, 255, 0.28);
+  --fr-edit-fill: rgba(56, 152, 255, 0.1);
 }
 
-/* Fallback web HUD (only shown in browser `--web` mode; hidden in native macOS SwiftUI app) */
-.fr-hud {
+.fr-canvas-backdrop {
   position: fixed;
-  top: 12px;
-  left: 16px;
-  right: 16px;
-  z-index: 9000;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
-  user-select: none;
-}
-
-.fr-pill {
-  pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--fr-chrome-bg);
-  border: 1px solid var(--fr-chrome-border);
-  box-shadow: var(--fr-chrome-shadow);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  color: var(--fr-chrome-fg);
-  font-size: 12px;
-  line-height: 1;
-}
-
-.fr-project-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--fr-chrome-fg);
-}
-
-.fr-divider {
-  width: 1px;
-  height: 14px;
-  margin: 0 3px;
-  background: var(--fr-chrome-border);
-}
-
-.fr-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--fr-chrome-muted);
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.fr-btn:hover {
-  background: var(--fr-chrome-hover);
-  color: var(--fr-chrome-fg);
-}
-
-.fr-btn[data-active="true"] {
-  background: var(--fr-chrome-active);
-  color: var(--fr-chrome-fg);
-}
-
-.fr-btn-mono {
-  font-variant-numeric: tabular-nums;
-  min-width: 48px;
-}
-
-.fr-menu-wrap {
-  position: relative;
-}
-
-.fr-page-trigger {
-  color: var(--fr-chrome-fg);
-  max-width: 260px;
-}
-
-.fr-page-trigger span {
+  inset: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background-color: var(--fr-bg);
 }
 
-.fr-popover {
+.fr-empty-canvas {
   position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  min-width: 240px;
-  max-width: 340px;
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: 5px;
-  border-radius: 14px;
-  background: var(--fr-chrome-bg);
-  border: 1px solid var(--fr-chrome-border);
-  box-shadow: var(--fr-chrome-shadow);
-  backdrop-filter: blur(26px) saturate(180%);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  pointer-events: auto;
+  inset: 0;
 }
 
-.fr-popover-group {
-  padding: 6px 10px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fr-chrome-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.fr-popover-item {
-  width: 100%;
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--fr-chrome-fg);
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-
-.fr-popover-item:hover {
-  background: var(--fr-chrome-hover);
-}
-
-.fr-popover-item[data-active="true"] {
-  background: var(--fr-chrome-active);
-}
-
-.fr-popover-count {
-  font-size: 11px;
-  color: var(--fr-chrome-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 120fps infinite viewport.
-   Crucial for crisp Retina text: NO `will-change: transform` on the zoomed
-   layer (which causes WebKit to cache a blurry 1x texture when scaled > 1).
-   `.fr-pan` handles screen-space translation + transient gesture ratio;
-   `.fr-zoom` commits CSS `zoom` on settle so glyphs re-rasterize razor-sharp. */
 .fr-viewport {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  touch-action: none;
   cursor: grab;
-}
-
-.fr-viewport[data-tool="hand"] .fr-frame-surface {
-  pointer-events: none;
-  user-select: none;
+  touch-action: none;
 }
 
 .fr-viewport[data-panning="true"] {
-  cursor: grabbing !important;
-  user-select: none;
+  cursor: grabbing;
 }
 
-.fr-viewport[data-panning="true"] .fr-frame-surface {
-  pointer-events: none;
+.fr-viewport[data-interactive="true"] {
+  cursor: default;
 }
 
-.fr-viewport[data-space="true"] {
-  cursor: grab;
+.fr-viewport[data-note-mode="true"] {
+  cursor: crosshair;
 }
 
-.fr-viewport[data-space="true"] .fr-frame-surface {
-  pointer-events: none;
-}
-
-.fr-pan {
+/* Pure 2D transform container — intentionally NO `will-change: transform` so
+   WebKit always re-rasterizes vector text cleanly at any zoom level. */
+.fr-stage {
   position: absolute;
-  top: 0;
   left: 0;
+  top: 0;
   transform-origin: 0 0;
 }
 
-.fr-zoom {
-  display: inline-block;
+.fr-board-grid {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 96px;
 }
 
-.fr-board-grid {
+.fr-board-theme-section {
   display: flex;
   flex-direction: column;
-  gap: 88px;
-  padding: 120px;
+  gap: 84px;
+}
+
+.fr-board-group {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.fr-board-group-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.fr-board-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fr-label-fg, #52525b);
+}
+
+.fr-capture-root[data-canvas-tone="dark"] .fr-board-group-title {
+  color: #a1a1aa;
+}
+
+.fr-board-group-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
 }
 
 .fr-board-row {
@@ -289,11 +184,18 @@ body,
 
 .fr-frame-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 0 2px;
-  user-select: none;
+  min-height: 20px;
+}
+
+.fr-frame-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .fr-frame-title {
@@ -311,12 +213,18 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.fr-frame-surface-wrap {
+  position: relative;
+  border-radius: 16px;
 }
 
 .fr-frame-surface {
   position: relative;
   border-radius: 16px;
-  overflow: clip;
+  overflow: hidden;
   box-shadow: var(--fr-card-shadow);
   background-color: var(--background, #ffffff);
   color: var(--foreground, #171717);
@@ -327,7 +235,24 @@ body,
     "SF Pro Text",
     sans-serif
   );
-  cursor: default;
+  /* Non-interactive by default so dragging over any frame pans cleanly without
+     clicking buttons or highlighting text. */
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fr-viewport[data-interactive="true"] .fr-frame-surface {
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.fr-viewport[data-panning="true"] .fr-frame-surface {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .fr-frame-surface.dark {
@@ -336,13 +261,107 @@ body,
   color: var(--foreground, #eeeeee);
 }
 
+/* Realtime live-editing frame & block indicators — quiet inner glow only */
+@keyframes fr-inner-glow-breath {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.fr-frame-inner-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  pointer-events: none;
+  z-index: 25;
+  transition: opacity 260ms ease;
+}
+
+.fr-frame-inner-glow[data-status="editing"] {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(59, 130, 246, 0.38),
+    inset 0 0 28px rgba(59, 130, 246, 0.14);
+  animation: fr-inner-glow-breath 2.6s ease-in-out infinite;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-frame-inner-glow[data-status="editing"] {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(96, 165, 250, 0.44),
+    inset 0 0 32px rgba(96, 165, 250, 0.18);
+}
+
+.fr-frame-inner-glow[data-status="updated"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    inset 0 0 20px rgba(0, 0, 0, 0.05);
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-frame-inner-glow[data-status="updated"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 0 22px rgba(255, 255, 255, 0.07);
+}
+
+.fr-edit-caption {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fr-label-muted);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+/* Block-level inner glow overlays (zero layout shift inside the real component) */
+.fr-block-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.fr-block-ring {
+  position: absolute;
+  border-radius: 10px;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.fr-block-ring[data-status="editing"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(59, 130, 246, 0.34),
+    inset 0 0 18px rgba(59, 130, 246, 0.13);
+  animation: fr-inner-glow-breath 2.6s ease-in-out infinite;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-block-ring[data-status="editing"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, 0.42),
+    inset 0 0 20px rgba(96, 165, 250, 0.16);
+}
+
+.fr-block-ring[data-status="updated"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+    inset 0 0 14px rgba(0, 0, 0, 0.04);
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-block-ring[data-status="updated"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 0 14px rgba(255, 255, 255, 0.06);
+}
+
 .fr-frame-note {
   font-size: 12px;
   line-height: 1.45;
   color: var(--fr-label-muted);
   max-width: 68ch;
   padding: 2px 2px 0;
-  user-select: none;
 }
 
 .fr-frame-error {
@@ -365,25 +384,26 @@ body,
 
 /* Empty state */
 .fr-empty {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 32px;
+  pointer-events: none;
+}
+
+.fr-empty-glass {
+  max-width: 100%;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
 }
 
 .fr-empty-card {
-  width: 520px;
-  max-width: 100%;
+  width: 100%;
   padding: 28px;
-  border-radius: 20px;
-  background: var(--fr-chrome-bg);
-  border: 1px solid var(--fr-chrome-border);
-  box-shadow: var(--fr-chrome-shadow);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  color: var(--fr-chrome-fg);
+  color: inherit;
 }
 
 .fr-empty-card h2 {
@@ -397,21 +417,776 @@ body,
   margin: 0 0 16px;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--fr-chrome-muted);
+  opacity: 0.72;
 }
 
 .fr-empty-code {
   margin: 0;
   padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.05);
+  background: rgba(128, 128, 128, 0.12);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
   line-height: 1.55;
-  color: var(--fr-chrome-fg);
+  color: inherit;
   overflow-x: auto;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
-.fr-shell[data-canvas-tone="dark"] .fr-empty-code {
-  background: rgba(255, 255, 255, 0.06);
+/* ==========================================================================
+   Floating macOS 26 Liquid Glass Top Toolbar & Popovers (React Bits WebGL2)
+   ========================================================================== */
+
+/* Floating top toolbar strip */
+.fr-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 54px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 0 16px;
+  color: var(--fr-chrome-fg);
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
+.fr-topbar[data-mac-desktop="true"] {
+  padding-left: 84px;
+}
+
+.fr-topbar-left,
+.fr-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fr-topbar-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.fr-topbar-right {
+  position: relative;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-toolbar-glass-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-title-menu-wrap,
+.fr-zoom-trigger-wrap {
+  position: relative;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-pill-shell,
+.fr-glass-circle-shell,
+.fr-popover-glass {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-pill-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+  -webkit-app-region: no-drag;
+}
+
+.fr-title-sizer {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  visibility: hidden;
+  pointer-events: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+
+/* Liquid Glass Morphing Select & Menu (React Bits useMelt + Melted + Rounded) */
+.fr-glass-select-slot {
+  position: relative;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.fr-glass-select {
+  position: absolute;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fr-glass-select--left {
+  left: 0;
+}
+
+.fr-glass-select--right {
+  right: 0;
+}
+
+.fr-glass-select-piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-select-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-select-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.fr-title-trigger-content {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+}
+
+.fr-zoom-trigger-content {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fr-title-main {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: inherit;
+  letter-spacing: -0.012em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-title-chevron {
+  color: inherit;
+  opacity: 0.56;
+  flex-shrink: 0;
+}
+
+.fr-glass-select-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.fr-glass-select-list {
+  position: absolute;
+  top: 0;
+  left: 0;
+  outline: none;
+  transform-origin: 0 0;
+  box-sizing: border-box;
+}
+
+.fr-glass-select-light {
+  position: absolute;
+  top: 0;
+  left: 7px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.085);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms linear;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-light {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.fr-glass-select-light[data-on="true"] {
+  opacity: 1;
+}
+
+.fr-glass-select-section {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 17px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.54;
+  letter-spacing: 0.015em;
+  pointer-events: none;
+}
+
+.fr-glass-select-sep {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.1;
+  pointer-events: none;
+}
+
+.fr-glass-select-row {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 10px;
+  border-radius: 11px;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fr-glass-select-row[data-active="true"] {
+  background: rgba(0, 122, 255, 0.14);
+  color: #0066d6;
+  font-weight: 600;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-row[data-active="true"] {
+  background: rgba(56, 152, 255, 0.22);
+  color: #6ab4ff;
+}
+
+.fr-glass-select-row[data-editing="true"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(59, 130, 246, 0.36),
+    inset 0 0 14px rgba(59, 130, 246, 0.14);
+  animation: fr-inner-glow-breath 2.6s ease-in-out infinite;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-row[data-editing="true"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, 0.44),
+    inset 0 0 16px rgba(96, 165, 250, 0.18);
+}
+
+.fr-glass-select-row kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.56;
+  flex-shrink: 0;
+}
+
+.fr-glass-select-check {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fr-popover-empty {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 17px;
+  font-size: 12px;
+  opacity: 0.62;
+}
+
+.fr-popover-page-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fr-popover-page-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 196px;
+}
+
+.fr-popover-page-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fr-popover-editing-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--fr-edit-accent);
+  opacity: 0.9;
+}
+
+/* Segmented control with Liquid GlassLens */
+.fr-segmented {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  width: 100%;
+  height: 34px;
+  padding: 3px;
+}
+
+.fr-seg-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.58;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 140ms ease;
+}
+
+.fr-seg-btn:hover {
+  opacity: 0.88;
+}
+
+.fr-seg-btn[data-active="true"] {
+  opacity: 1;
+}
+
+.fr-segmented--lens {
+  pointer-events: none;
+}
+
+.fr-seg-lens-item {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  opacity: 1;
+}
+
+.fr-circle-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.fr-glass-circle-shell--active .fr-circle-btn {
+  color: #ffffff;
+}
+
+.fr-zoom-btn {
+  padding: 0 11px 0 12px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fr-update-pill {
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fr-edit-accent);
+}
+
+.fr-update-pill:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.fr-zoom-num {
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}
+
+/* ==========================================================================
+   Review Feedback: Copy Feedback Pill, Pins, Context Menu, Note Composer
+   ========================================================================== */
+
+.fr-feedback-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px 0 12px;
+  gap: 2px;
+  color: #422006;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-feedback-pill {
+  color: #fef3c7;
+}
+
+.fr-feedback-copy-btn {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 4px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fr-feedback-clear-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.fr-feedback-clear-btn:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.18);
+}
+
+/* Numbered note pins anchored in frame-local space (constant visual screen size across zoom) */
+.fr-note-pin-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.fr-note-pin {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  border-radius: 999px;
+  background: #007aff;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  transform: scale(calc(1 / var(--fr-zoom, 1)));
+  transform-origin: center center;
+  transition: box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.fr-note-pin[data-dragging="true"] {
+  cursor: grabbing;
+  background: #0062cc;
+  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.5);
+}
+
+.fr-note-pin:hover,
+.fr-note-pin[data-active="true"] {
+  background: #0062cc;
+  box-shadow: 0 3px 12px rgba(0, 122, 255, 0.42);
+}
+
+/* Right-click Liquid Glass Context Menu */
+.fr-context-menu-anchor,
+.fr-note-popover-anchor {
+  position: fixed;
+  z-index: 80;
+  color: var(--fr-chrome-fg);
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-context-menu-inner {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fr-context-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.56;
+}
+
+.fr-context-menu-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-context-menu-block {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.fr-context-menu-item {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.fr-context-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fr-menu-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.fr-context-menu-item[data-active="true"] .fr-menu-icon,
+.fr-glass-select-row[data-active="true"] .fr-menu-icon {
+  opacity: 1;
+}
+
+.fr-context-menu-item:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.fr-context-menu-item kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.54;
+}
+
+/* Liquid Glass Note Composer Popover */
+.fr-note-popover-inner {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fr-note-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.fr-note-popover-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #007aff;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fr-note-popover-target {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.72;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-note-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  border: 1px solid rgba(128, 128, 128, 0.26);
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.1);
+  color: var(--fr-chrome-fg);
+  caret-color: #007aff;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.fr-note-textarea::placeholder {
+  color: var(--fr-chrome-fg);
+  opacity: 0.45;
+}
+
+.fr-note-textarea:focus {
+  border-color: rgba(0, 122, 255, 0.6);
+}
+
+.fr-note-popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fr-note-action-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+
+.fr-note-action-btn--danger {
+  opacity: 0.62;
+}
+
+.fr-note-action-btn--danger:hover {
+  opacity: 1;
+  color: #ef4444;
+}
+
+.fr-note-action-btn--primary {
+  background: #007aff;
+  color: #ffffff;
+}
+
+.fr-note-action-btn--primary:hover {
+  background: #0066d6;
+}
+
+/* Subtle bottom Liquid Glass toast */
+.fr-toast-anchor {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 90;
+  color: var(--fr-chrome-fg);
+  pointer-events: none;
+}
+
+.fr-toast-text {
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: inherit;
 }

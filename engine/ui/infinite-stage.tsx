@@ -1,416 +1,523 @@
 import { useEffect, useImperativeHandle, useRef } from "react";
-import type { ReactElement, ReactNode, Ref } from "react";
-import type { CanvasToolMode } from "./types.ts";
+import type { ReactElement, ReactNode } from "react";
+import type { SafeInsets, ViewportSnapshot } from "./types.ts";
+
+export const MIN_ZOOM = 0.12;
+export const MAX_ZOOM = 6.0;
 
 export interface InfiniteStageHandle {
-  zoomIn: () => void;
-  zoomOut: () => void;
-  zoomReset: () => void;
-  zoomToFit: () => void;
+  zoomBy: (factor: number, clientX: number, clientY: number) => void;
+  zoomTo: (
+    targetZoom: number,
+    clientX?: number,
+    clientY?: number,
+    animated?: boolean,
+  ) => void;
+  panBy: (dx: number, dy: number) => void;
+  fitToContent: (animated?: boolean) => void;
+  setSafeInsets: (insets: SafeInsets) => void;
+  getSafeInsets: () => SafeInsets;
+  getViewport: () => ViewportSnapshot;
+}
+
+export interface FrameHitTarget {
+  frameId: string;
+  appearance: "light" | "dark";
+  blockId?: string;
+  localX: number;
+  localY: number;
+  clientX: number;
+  clientY: number;
+}
+
+export function hitTestFrameAt(clientX: number, clientY: number): FrameHitTarget | null {
+  const frames = document.querySelectorAll<HTMLElement>(".fr-frame");
+  for (const frameEl of frames) {
+    const surface = frameEl.querySelector<HTMLElement>(".fr-frame-surface");
+    if (!surface) continue;
+    const rect = surface.getBoundingClientRect();
+    if (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const frameId = frameEl.dataset.frameId;
+      if (!frameId) continue;
+      const scaleX = surface.offsetWidth > 0 ? rect.width / surface.offsetWidth : 1;
+      const scaleY = surface.offsetHeight > 0 ? rect.height / surface.offsetHeight : 1;
+      const localX = Math.round((clientX - rect.left) / scaleX);
+      const localY = Math.round((clientY - rect.top) / scaleY);
+
+      let blockId: string | undefined;
+      let smallestArea = Infinity;
+      const blocks = surface.querySelectorAll<HTMLElement>("[data-frame-block]");
+      for (const el of blocks) {
+        const br = el.getBoundingClientRect();
+        if (
+          clientX >= br.left &&
+          clientX <= br.right &&
+          clientY >= br.top &&
+          clientY <= br.bottom
+        ) {
+          const area = br.width * br.height;
+          if (area < smallestArea && el.dataset.frameBlock) {
+            smallestArea = area;
+            blockId = el.dataset.frameBlock;
+          }
+        }
+      }
+
+      return {
+        frameId,
+        appearance: surface.classList.contains("dark") ? "dark" : "light",
+        blockId,
+        localX,
+        localY,
+        clientX,
+        clientY,
+      };
+    }
+  }
+  return null;
 }
 
 interface InfiniteStageProps {
   children: ReactNode;
-  pageKey: string;
-  toolMode: CanvasToolMode;
-  zoomLabelRef: React.RefObject<HTMLSpanElement | null>;
-  onZoomPercentChange?: (percent: number) => void;
-  ref?: Ref<InfiniteStageHandle>;
+  interactive: boolean;
+  noteMode: boolean;
+  stageHandleRef: React.RefObject<InfiniteStageHandle | null>;
+  onZoomPercentChange: (percent: number) => void;
+  onFrameNoteClick?: (hit: FrameHitTarget) => void;
+  onFrameContextMenu?: (hit: FrameHitTarget) => void;
 }
 
-interface CameraState {
-  x: number;
-  y: number;
-  effectiveZoom: number;
-  committedZoom: number;
-}
-
-const MIN_ZOOM = 0.15;
-const MAX_ZOOM = 4;
-const ZOOM_COMMIT_DELAY_MS = 85;
-
-function clampZoom(value: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
+function clampZoom(z: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 }
 
 /**
- * 120fps infinite canvas with Retina-crisp text at any zoom level.
+ * True 120fps infinite canvas powered by a single atomic 2D CSS transform:
+ * `translate(x, y) scale(z)` on Chromium/Skia (NO `will-change: transform`,
+ * NO `translate3d`, NO document scrollbars).
  *
- * - Panning translates `.fr-pan` via `translate3d` inside `requestAnimationFrame`
- *   with zero React re-renders.
- * - Active pinch/wheel zooms temporarily apply `scale(effectiveZoom / committedZoom)`
- *   for 120fps fluidity, then commit `zoom: effectiveZoom` on `.fr-zoom` after
- *   85ms idle so WebKit/Blink re-rasterizes vector text and 1px borders sharply
- *   at full native Retina DPI (eliminating scaled-texture blur).
- * - Dragging empty canvas background always pans; Hand tool (`H`) or holding
- *   `Space` pans even when dragging over interactive frames.
+ * - Pan speed is strictly 1:1 in screen pixels at every zoom level.
+ * - Trackpad pinch (`ctrlKey` wheel) applies hardware-smooth fractional deltas directly.
+ * - Mouse wheel / Cmd+scroll uses granular steps (max ±12% per tick) with a smooth
+ *   120fps rAF exponential spring so notched wheels glide cleanly.
+ * - Settled translations snap to integer pixels so Chromium/Skia renders crisp stems.
  */
 export function InfiniteStage({
   children,
-  pageKey,
-  toolMode,
-  zoomLabelRef,
+  interactive,
+  noteMode,
+  stageHandleRef,
   onZoomPercentChange,
-  ref,
+  onFrameNoteClick,
+  onFrameContextMenu,
 }: InfiniteStageProps): ReactElement {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const panRef = useRef<HTMLDivElement | null>(null);
-  const zoomRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
 
-  const cameraRef = useRef<CameraState>({
-    x: 0,
-    y: 0,
-    effectiveZoom: 1,
-    committedZoom: 1,
+  const cameraRef = useRef<ViewportSnapshot>({ x: 0, y: 0, zoom: 1 });
+  const targetRef = useRef<ViewportSnapshot | null>(null);
+  const safeInsetsRef = useRef<SafeInsets>({
+    top: 54,
+    leading: 0,
+    bottom: 0,
+    trailing: 0,
   });
-
-  const toolModeRef = useRef<CanvasToolMode>(toolMode);
-  toolModeRef.current = toolMode;
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
+  const noteModeRef = useRef(noteMode);
+  noteModeRef.current = noteMode;
+  const callbacksRef = useRef({
+    onFrameNoteClick,
+    onFrameContextMenu,
+  });
+  callbacksRef.current = {
+    onFrameNoteClick,
+    onFrameContextMenu,
+  };
 
   const onZoomChangeRef = useRef(onZoomPercentChange);
   onZoomChangeRef.current = onZoomPercentChange;
+  const lastReportedPercentRef = useRef(100);
+  const animRafRef = useRef<number | null>(null);
+  const springRafRef = useRef<number | null>(null);
+  const hasUserAdjustedRef = useRef(false);
 
-  const rafRef = useRef<number | null>(null);
-  const commitTimerRef = useRef<number | null>(null);
-  const lastReportedPercentRef = useRef<number>(100);
-  const spaceHeldRef = useRef(false);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-  } | null>(null);
+  const cancelAnimations = () => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+    if (springRafRef.current !== null) {
+      cancelAnimationFrame(springRafRef.current);
+      springRafRef.current = null;
+    }
+    targetRef.current = null;
+  };
 
-  function flushTransform(): void {
-    rafRef.current = null;
-    const panEl = panRef.current;
-    const zoomEl = zoomRef.current;
-    if (!panEl || !zoomEl) {
+  const applyCameraToDom = (snapPixels = false) => {
+    const stage = stageRef.current;
+    if (!stage) {
       return;
     }
+    const { x, y, zoom } = cameraRef.current;
+    const tx = snapPixels ? Math.round(x) : x;
+    const ty = snapPixels ? Math.round(y) : y;
+    stage.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+    stage.style.setProperty("--fr-zoom", String(zoom));
 
-    const cam = cameraRef.current;
-    const ratio = cam.effectiveZoom / cam.committedZoom;
-    const snapX = Math.abs(ratio - 1) < 0.0005 ? Math.round(cam.x) : cam.x;
-    const snapY = Math.abs(ratio - 1) < 0.0005 ? Math.round(cam.y) : cam.y;
-
-    if (Math.abs(ratio - 1) < 0.0005) {
-      panEl.style.transform = `translate3d(${snapX}px, ${snapY}px, 0)`;
-    } else {
-      panEl.style.transform = `translate3d(${snapX}px, ${snapY}px, 0) scale(${ratio})`;
-    }
-
-    const percent = Math.round(cam.effectiveZoom * 100);
-    if (zoomLabelRef.current) {
-      zoomLabelRef.current.textContent = `${percent}%`;
-    }
+    const percent = Math.round(zoom * 100);
     if (percent !== lastReportedPercentRef.current) {
       lastReportedPercentRef.current = percent;
-      onZoomChangeRef.current?.(percent);
+      onZoomChangeRef.current(percent);
     }
-  }
+  };
 
-  function scheduleFlush(): void {
-    if (rafRef.current === null) {
-      rafRef.current = requestAnimationFrame(flushTransform);
-    }
-  }
-
-  function commitZoomNow(): void {
-    if (commitTimerRef.current !== null) {
-      window.clearTimeout(commitTimerRef.current);
-      commitTimerRef.current = null;
-    }
-    const zoomEl = zoomRef.current;
-    const panEl = panRef.current;
-    if (!zoomEl || !panEl) {
-      return;
-    }
-    const cam = cameraRef.current;
-    cam.committedZoom = cam.effectiveZoom;
-    zoomEl.style.zoom = String(cam.committedZoom);
-    panEl.style.transform = `translate3d(${Math.round(cam.x)}px, ${Math.round(cam.y)}px, 0)`;
-  }
-
-  function scheduleZoomCommit(): void {
-    if (commitTimerRef.current !== null) {
-      window.clearTimeout(commitTimerRef.current);
-    }
-    commitTimerRef.current = window.setTimeout(commitZoomNow, ZOOM_COMMIT_DELAY_MS);
-  }
-
-  function zoomAroundPoint(
-    nextZoomRaw: number,
-    clientX: number,
-    clientY: number,
-    immediateCommit: boolean,
-  ): void {
-    const viewport = viewportRef.current;
-    if (!viewport) {
-      return;
-    }
-    const rect = viewport.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-
-    const cam = cameraRef.current;
-    const nextZoom = clampZoom(nextZoomRaw);
-    const ratio = nextZoom / cam.effectiveZoom;
-
-    cam.x = px - (px - cam.x) * ratio;
-    cam.y = py - (py - cam.y) * ratio;
-    cam.effectiveZoom = nextZoom;
-
-    if (immediateCommit) {
-      commitZoomNow();
-      scheduleFlush();
-    } else {
-      scheduleFlush();
-      scheduleZoomCommit();
-    }
-  }
-
-  function zoomAroundCenter(factor: number): void {
-    const viewport = viewportRef.current;
-    if (!viewport) {
-      return;
-    }
-    const rect = viewport.getBoundingClientRect();
-    zoomAroundPoint(
-      cameraRef.current.effectiveZoom * factor,
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2,
-      true,
-    );
-  }
-
-  function zoomToFit(): void {
-    const viewport = viewportRef.current;
-    const zoomEl = zoomRef.current;
-    if (!viewport || !zoomEl) {
-      return;
-    }
-
-    // Measure unzoomed logical dimensions cleanly.
-    const currentCommitted = cameraRef.current.committedZoom || 1;
-    const contentWidth = zoomEl.offsetWidth;
-    const contentHeight = zoomEl.offsetHeight;
-    if (contentWidth === 0 || contentHeight === 0) {
-      cameraRef.current = { x: 0, y: 0, effectiveZoom: 1, committedZoom: 1 };
-      commitZoomNow();
-      scheduleFlush();
-      return;
-    }
-
-    const logicalW = contentWidth * (zoomEl.style.zoom ? 1 : currentCommitted);
-    const logicalH = contentHeight * (zoomEl.style.zoom ? 1 : currentCommitted);
-    const vw = viewport.clientWidth;
-    const vh = viewport.clientHeight;
-    const padding = 36;
-
-    const availableW = Math.max(200, vw - padding * 2);
-    const availableH = Math.max(200, vh - padding * 2);
-    const fitZoom = clampZoom(Math.min(availableW / logicalW, availableH / logicalH, 1));
-
-    const x = (vw - logicalW * fitZoom) / 2;
-    const y = (vh - logicalH * fitZoom) / 2;
-
-    cameraRef.current = {
-      x,
-      y: Math.max(24, y),
-      effectiveZoom: fitZoom,
-      committedZoom: fitZoom,
+  const getVisibleCenter = () => {
+    const vw = viewportRef.current?.clientWidth || window.innerWidth;
+    const vh = viewportRef.current?.clientHeight || window.innerHeight;
+    const { top, leading, bottom, trailing } = safeInsetsRef.current;
+    const usableW = Math.max(200, vw - leading - trailing);
+    const usableH = Math.max(200, vh - top - bottom);
+    return {
+      cx: leading + usableW / 2,
+      cy: top + usableH / 2,
+      usableW,
+      usableH,
     };
-    commitZoomNow();
-    scheduleFlush();
-  }
+  };
 
-  function zoomReset(): void {
-    const viewport = viewportRef.current;
-    if (!viewport) {
+  const animateCameraTo = (target: ViewportSnapshot, durationMs = 160) => {
+    cancelAnimations();
+    const start = { ...cameraRef.current };
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      cameraRef.current = {
+        x: start.x + (target.x - start.x) * eased,
+        y: start.y + (target.y - start.y) * eased,
+        zoom: start.zoom + (target.zoom - start.zoom) * eased,
+      };
+      applyCameraToDom(t >= 1);
+      if (t < 1) {
+        animRafRef.current = requestAnimationFrame(tick);
+      } else {
+        animRafRef.current = null;
+      }
+    };
+
+    animRafRef.current = requestAnimationFrame(tick);
+  };
+
+  const startSpringLoop = () => {
+    if (springRafRef.current !== null) {
       return;
     }
-    const rect = viewport.getBoundingClientRect();
-    zoomAroundPoint(
-      1,
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2,
-      true,
-    );
-  }
+    let lastTs = performance.now();
+    const step = (now: number) => {
+      const target = targetRef.current;
+      if (!target) {
+        springRafRef.current = null;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      // Frame-rate independent exponential smoothing (feels identical at 60Hz & 120Hz).
+      const alpha = 1 - Math.exp(-dt * 26);
+      const cur = cameraRef.current;
+      const nextX = cur.x + (target.x - cur.x) * alpha;
+      const nextY = cur.y + (target.y - cur.y) * alpha;
+      const nextZ = cur.zoom + (target.zoom - cur.zoom) * alpha;
 
-  useImperativeHandle(ref, () => ({
-    zoomIn: () => zoomAroundCenter(1.25),
-    zoomOut: () => zoomAroundCenter(1 / 1.25),
-    zoomReset,
-    zoomToFit,
+      const settled =
+        Math.abs(target.x - nextX) < 0.08 &&
+        Math.abs(target.y - nextY) < 0.08 &&
+        Math.abs(target.zoom - nextZ) < 0.0005;
+
+      if (settled) {
+        cameraRef.current = { ...target };
+        targetRef.current = null;
+        springRafRef.current = null;
+        applyCameraToDom(true);
+        return;
+      }
+
+      cameraRef.current = { x: nextX, y: nextY, zoom: nextZ };
+      applyCameraToDom(false);
+      springRafRef.current = requestAnimationFrame(step);
+    };
+    springRafRef.current = requestAnimationFrame(step);
+  };
+
+  const zoomToPoint = (
+    targetZoom: number,
+    clientX?: number,
+    clientY?: number,
+    animated = false,
+  ) => {
+    const cam = cameraRef.current;
+    const nextZoom = clampZoom(targetZoom);
+    const { cx, cy } = getVisibleCenter();
+    const anchorX = clientX ?? cx;
+    const anchorY = clientY ?? cy;
+    const ratio = nextZoom / cam.zoom;
+    const next: ViewportSnapshot = {
+      x: anchorX - (anchorX - cam.x) * ratio,
+      y: anchorY - (anchorY - cam.y) * ratio,
+      zoom: nextZoom,
+    };
+
+    if (animated) {
+      animateCameraTo(next);
+    } else {
+      cancelAnimations();
+      cameraRef.current = next;
+      applyCameraToDom(false);
+    }
+  };
+
+  const fitToContent = (animated = false) => {
+    const grid = gridRef.current;
+    if (!grid) {
+      return;
+    }
+    const contentW = grid.offsetWidth;
+    const contentH = grid.offsetHeight;
+    if (contentW <= 0 || contentH <= 0) {
+      return;
+    }
+
+    const { cx, cy, usableW, usableH } = getVisibleCenter();
+    const padX = 80;
+    const padY = 80;
+    const fitZoom = clampZoom(
+      Math.min((usableW - padX) / contentW, (usableH - padY) / contentH, 1.0),
+    );
+    const target: ViewportSnapshot = {
+      x: cx - (contentW * fitZoom) / 2,
+      y: cy - (contentH * fitZoom) / 2,
+      zoom: fitZoom,
+    };
+
+    if (animated) {
+      animateCameraTo(target);
+    } else {
+      cancelAnimations();
+      cameraRef.current = target;
+      applyCameraToDom(true);
+    }
+  };
+
+  useImperativeHandle(stageHandleRef, () => ({
+    zoomBy: (factor, clientX, clientY) => {
+      hasUserAdjustedRef.current = true;
+      zoomToPoint(cameraRef.current.zoom * factor, clientX, clientY, false);
+    },
+    zoomTo: (targetZoom, clientX, clientY, animated = false) => {
+      hasUserAdjustedRef.current = true;
+      zoomToPoint(targetZoom, clientX, clientY, animated);
+    },
+    panBy: (dx, dy) => {
+      hasUserAdjustedRef.current = true;
+      cancelAnimations();
+      cameraRef.current.x += dx;
+      cameraRef.current.y += dy;
+      applyCameraToDom(false);
+    },
+    fitToContent: (animated = false) => {
+      fitToContent(animated);
+    },
+    setSafeInsets: (insets) => {
+      const prev = safeInsetsRef.current;
+      if (
+        prev.top === insets.top &&
+        prev.leading === insets.leading &&
+        prev.bottom === insets.bottom &&
+        prev.trailing === insets.trailing
+      ) {
+        return;
+      }
+      safeInsetsRef.current = insets;
+      if (!hasUserAdjustedRef.current) {
+        fitToContent(false);
+      }
+    },
+    getSafeInsets: () => ({ ...safeInsetsRef.current }),
+    getViewport: () => ({ ...cameraRef.current }),
   }));
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      zoomToFit();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [pageKey]);
-
-  useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) {
       return;
     }
 
-    let gestureBaseZoom = 1;
-
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault();
-
-      if (event.ctrlKey || event.metaKey) {
-        const sensitivity = event.deltaMode === 1 ? 0.05 : 0.008;
-        const factor = Math.exp(-event.deltaY * sensitivity);
-        zoomAroundPoint(
-          cameraRef.current.effectiveZoom * factor,
-          event.clientX,
-          event.clientY,
-          false,
-        );
-      } else {
-        cameraRef.current.x -= event.deltaX;
-        cameraRef.current.y -= event.deltaY;
-        scheduleFlush();
-      }
-    };
-
-    const handleGestureStart = (event: Event) => {
-      event.preventDefault();
-      gestureBaseZoom = cameraRef.current.effectiveZoom;
-    };
-
-    const handleGestureChange = (event: Event) => {
-      event.preventDefault();
-      const ge = event as unknown as {
-        scale?: number;
-        clientX?: number;
-        clientY?: number;
-      };
-      if (typeof ge.scale === "number") {
-        const rect = viewport.getBoundingClientRect();
-        const cx = ge.clientX ?? rect.left + rect.width / 2;
-        const cy = ge.clientY ?? rect.top + rect.height / 2;
-        zoomAroundPoint(gestureBaseZoom * ge.scale, cx, cy, false);
-      }
-    };
-
-    const handleGestureEnd = (event: Event) => {
-      event.preventDefault();
-      commitZoomNow();
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.code === "Space" &&
-        !event.repeat &&
-        !(event.target instanceof HTMLInputElement) &&
-        !(event.target instanceof HTMLTextAreaElement)
-      ) {
-        spaceHeldRef.current = true;
-        viewport.dataset.space = "true";
-      }
-    };
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space") {
-        spaceHeldRef.current = false;
-        delete viewport.dataset.space;
-      }
-    };
+    let activePointerId: number | null = null;
+    let lastClientX = 0;
+    let lastClientY = 0;
 
     const handlePointerDown = (event: PointerEvent) => {
       const targetEl = event.target as HTMLElement | null;
-      const clickedInsideFrame = Boolean(targetEl?.closest(".fr-frame-surface"));
+      if (targetEl?.closest(".fr-note-pin")) {
+        return;
+      }
+
+      // In Note Mode, clicking on a frame drops a review pin at that exact spot.
+      if (event.button === 0 && noteModeRef.current && !event.metaKey && !event.ctrlKey) {
+        const hit = hitTestFrameAt(event.clientX, event.clientY);
+        if (hit && callbacksRef.current.onFrameNoteClick) {
+          event.preventDefault();
+          callbacksRef.current.onFrameNoteClick(hit);
+          return;
+        }
+      }
+
+      const insideFrame = Boolean(targetEl?.closest(".fr-frame-surface"));
 
       const isMiddle = event.button === 1;
       const isLeft = event.button === 0;
       const shouldPan =
         isMiddle ||
-        (isLeft &&
-          (toolModeRef.current === "hand" ||
-            spaceHeldRef.current ||
-            !clickedInsideFrame));
+        (isLeft && (!interactiveRef.current || !insideFrame || event.metaKey));
 
       if (!shouldPan) {
         return;
       }
 
       event.preventDefault();
-      viewport.setPointerCapture(event.pointerId);
+      window.getSelection()?.removeAllRanges();
+      cancelAnimations();
+      hasUserAdjustedRef.current = true;
+
+      activePointerId = event.pointerId;
+      lastClientX = event.clientX;
+      lastClientY = event.clientY;
+      try {
+        viewport.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events in automated tests may not have an active browser pointer.
+      }
       viewport.dataset.panning = "true";
-      dragRef.current = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        originX: cameraRef.current.x,
-        originY: cameraRef.current.y,
-      };
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) {
+      if (activePointerId !== event.pointerId) {
         return;
       }
-      cameraRef.current.x = drag.originX + (event.clientX - drag.startX);
-      cameraRef.current.y = drag.originY + (event.clientY - drag.startY);
-      scheduleFlush();
+      const dx = event.clientX - lastClientX;
+      const dy = event.clientY - lastClientY;
+      lastClientX = event.clientX;
+      lastClientY = event.clientY;
+
+      cameraRef.current.x += dx;
+      cameraRef.current.y += dy;
+      applyCameraToDom(false);
     };
 
     const handlePointerEnd = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || drag.pointerId !== event.pointerId) {
+      if (activePointerId !== event.pointerId) {
         return;
       }
-      dragRef.current = null;
+      activePointerId = null;
       delete viewport.dataset.panning;
+      applyCameraToDom(true);
       if (viewport.hasPointerCapture(event.pointerId)) {
         viewport.releasePointerCapture(event.pointerId);
       }
     };
 
-    viewport.addEventListener("wheel", handleWheel, { passive: false });
-    viewport.addEventListener("gesturestart", handleGestureStart, { passive: false });
-    viewport.addEventListener("gesturechange", handleGestureChange, { passive: false });
-    viewport.addEventListener("gestureend", handleGestureEnd, { passive: false });
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      hasUserAdjustedRef.current = true;
+
+      if (event.ctrlKey || event.metaKey) {
+        // Chromium sends trackpad pinch as high-frequency `ctrlKey` wheel events with small deltaY.
+        const isTrackpadPinch =
+          event.ctrlKey && !event.metaKey && Math.abs(event.deltaY) < 40;
+
+        if (isTrackpadPinch) {
+          cancelAnimations();
+          const factor = Math.exp(-event.deltaY * 0.012);
+          zoomToPoint(
+            cameraRef.current.zoom * factor,
+            event.clientX,
+            event.clientY,
+            false,
+          );
+          return;
+        }
+
+        // Smooth spring-interpolated zoom for Cmd+scroll and notched mouse wheels (~16–18% per notch).
+        const base = targetRef.current ?? { ...cameraRef.current };
+        const rawDelta = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaY;
+        const clamped = Math.max(-65, Math.min(65, rawDelta));
+        const factor = Math.exp(-clamped * 0.0028);
+        const nextZoom = clampZoom(base.zoom * factor);
+        const ratio = nextZoom / base.zoom;
+
+        targetRef.current = {
+          x: event.clientX - (event.clientX - base.x) * ratio,
+          y: event.clientY - (event.clientY - base.y) * ratio,
+          zoom: nextZoom,
+        };
+        if (animRafRef.current !== null) {
+          cancelAnimationFrame(animRafRef.current);
+          animRafRef.current = null;
+        }
+        startSpringLoop();
+        return;
+      }
+
+      // Two-finger trackpad pan / wheel scroll: strictly 1:1 in screen pixels at every zoom level.
+      cancelAnimations();
+      cameraRef.current.x -= event.deltaX;
+      cameraRef.current.y -= event.deltaY;
+      applyCameraToDom(false);
+    };
+
+    const handleContextMenu = (event: MouseEvent) => {
+      const hit = hitTestFrameAt(event.clientX, event.clientY);
+      if (!hit || !callbacksRef.current.onFrameContextMenu) {
+        return;
+      }
+      event.preventDefault();
+      callbacksRef.current.onFrameContextMenu(hit);
+    };
+
     viewport.addEventListener("pointerdown", handlePointerDown);
     viewport.addEventListener("pointermove", handlePointerMove);
     viewport.addEventListener("pointerup", handlePointerEnd);
     viewport.addEventListener("pointercancel", handlePointerEnd);
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    viewport.addEventListener("contextmenu", handleContextMenu);
 
     return () => {
-      viewport.removeEventListener("wheel", handleWheel);
-      viewport.removeEventListener("gesturestart", handleGestureStart);
-      viewport.removeEventListener("gesturechange", handleGestureChange);
-      viewport.removeEventListener("gestureend", handleGestureEnd);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
+      cancelAnimations();
       viewport.removeEventListener("pointerdown", handlePointerDown);
       viewport.removeEventListener("pointermove", handlePointerMove);
       viewport.removeEventListener("pointerup", handlePointerEnd);
       viewport.removeEventListener("pointercancel", handlePointerEnd);
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-      }
-      if (commitTimerRef.current !== null) {
-        window.clearTimeout(commitTimerRef.current);
-      }
+      viewport.removeEventListener("wheel", handleWheel);
+      viewport.removeEventListener("contextmenu", handleContextMenu);
     };
   }, []);
 
   return (
-    <div ref={viewportRef} className="fr-viewport" data-tool={toolMode}>
-      <div ref={panRef} className="fr-pan">
-        <div ref={zoomRef} className="fr-zoom">
+    <div
+      ref={viewportRef}
+      className="fr-viewport"
+      data-interactive={interactive ? "true" : "false"}
+      data-note-mode={noteMode ? "true" : "false"}
+    >
+      <div ref={stageRef} className="fr-stage">
+        <div ref={gridRef} className="fr-board-grid">
           {children}
         </div>
       </div>
