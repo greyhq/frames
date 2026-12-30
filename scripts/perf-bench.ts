@@ -162,6 +162,44 @@ const summary = {
       maxMs: stats(warms.map((w) => w.interactive.selectMorphOpen.maxMs)).median,
       over16ms: stats(warms.map((w) => w.interactive.selectMorphOpen.over16ms)).median,
     },
+    lazyPageSwitch: warms[0]?.interactive.lazyPageSwitch
+      ? {
+          switchedMs: stats(warms.map((w) => w.interactive.lazyPageSwitch.switchedMs).filter((v): v is number => typeof v === "number")).median,
+          p50Ms: stats(warms.map((w) => w.interactive.lazyPageSwitch.p50Ms)).median,
+          p95Ms: stats(warms.map((w) => w.interactive.lazyPageSwitch.p95Ms)).median,
+          maxMs: stats(warms.map((w) => w.interactive.lazyPageSwitch.maxMs)).median,
+        }
+      : null,
+    zoomMenuOpen: {
+      p50Ms: stats(warms.map((w) => w.interactive.zoomMenuOpen.p50Ms)).median,
+      p95Ms: stats(warms.map((w) => w.interactive.zoomMenuOpen.p95Ms)).median,
+      maxMs: stats(warms.map((w) => w.interactive.zoomMenuOpen.maxMs)).median,
+    },
+    themeToDark: {
+      commitMs: stats(warms.map((w) => w.interactive.themeToDark.commitMs)).median,
+      p50Ms: stats(warms.map((w) => w.interactive.themeToDark.p50Ms)).median,
+      p95Ms: stats(warms.map((w) => w.interactive.themeToDark.p95Ms)).median,
+      maxMs: stats(warms.map((w) => w.interactive.themeToDark.maxMs)).median,
+    },
+    themeToBoth: {
+      commitMs: stats(warms.map((w) => w.interactive.themeToBoth.commitMs)).median,
+      p50Ms: stats(warms.map((w) => w.interactive.themeToBoth.p50Ms)).median,
+      p95Ms: stats(warms.map((w) => w.interactive.themeToBoth.p95Ms)).median,
+      maxMs: stats(warms.map((w) => w.interactive.themeToBoth.maxMs)).median,
+    },
+    notePinDrag: warms[0]?.interactive.notePinDrag
+      ? {
+          p50Ms: stats(warms.map((w) => w.interactive.notePinDrag.p50Ms)).median,
+          p95Ms: stats(warms.map((w) => w.interactive.notePinDrag.p95Ms)).median,
+          maxMs: stats(warms.map((w) => w.interactive.notePinDrag.maxMs)).median,
+        }
+      : null,
+    interactClick: warms[0]?.interactive.interactClick
+      ? {
+          toggleMs: stats(warms.map((w) => w.interactive.interactClick.toggleMs)).median,
+          allFlipped: warms.every((w) => w.interactive.interactClick?.flipped === true),
+        }
+      : null,
     idle1000msDraws: stats(warms.map((w) => w.interactive.idle1000ms.canvas2dDrawImageCalls)),
     usedHeapMB: stats(
       warms

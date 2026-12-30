@@ -87,6 +87,11 @@ export function FramesApp({
   const hasActiveCanvas = Boolean(
     activePage && !activePage.compileError && activeFrames.length > 0,
   );
+  const showStage = Boolean(
+    activePage &&
+      !activePage.compileError &&
+      (activeFrames.length > 0 || activePage.loaded === false),
+  );
 
   const {
     activities,
@@ -198,7 +203,7 @@ export function FramesApp({
   return (
     <div className="fr-shell" data-canvas-tone={canvasTone}>
       <div ref={backdropRef} className="fr-canvas-backdrop" data-canvas-tone={canvasTone}>
-        {hasActiveCanvas ? (
+        {showStage ? (
           <InfiniteStage
             interactive={interactive}
             noteMode={noteMode}
