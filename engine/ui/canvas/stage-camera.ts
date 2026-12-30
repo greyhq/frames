@@ -3,6 +3,16 @@ import type { SafeInsets, ViewportSnapshot } from "../types.ts";
 export const MIN_ZOOM = 0.12;
 export const MAX_ZOOM = 6.0;
 
+let latestStageZoom = 1;
+
+export function getCurrentStageZoom(): number {
+  return latestStageZoom;
+}
+
+export function setCurrentStageZoom(zoom: number): void {
+  latestStageZoom = zoom;
+}
+
 export interface InfiniteStageHandle {
   zoomBy: (factor: number, clientX: number, clientY: number) => void;
   zoomTo: (

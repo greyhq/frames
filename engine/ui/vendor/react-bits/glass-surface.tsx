@@ -1604,25 +1604,37 @@ const FACE = [
 const prints = new WeakMap<HTMLImageElement, Print>();
 
 const shelf = new Map<string, Promise<ImageBitmap>>();
+const readyBitmaps = new Map<string, ImageBitmap>();
 
 const developed = (url: string) => {
   const print =
     shelf.get(url) ||
     fetch(url, { cache: 'force-cache' })
       .then(reply => reply.blob())
-      .then(blob => createImageBitmap(blob));
+      .then(blob => createImageBitmap(blob))
+      .then(bitmap => {
+        readyBitmaps.delete(url);
+        readyBitmaps.set(url, bitmap);
+        if (readyBitmaps.size > 32) {
+          const oldest = readyBitmaps.keys().next().value!;
+          readyBitmaps.delete(oldest);
+        }
+        return bitmap;
+      });
   shelf.delete(url);
   shelf.set(url, print);
-  if (shelf.size > 4) shelf.delete(shelf.keys().next().value!);
+  if (shelf.size > 32) shelf.delete(shelf.keys().next().value!);
   return print;
 };
 
 const printOf = (node: HTMLImageElement, alpha: number) => {
   const { naturalWidth: w, naturalHeight: h } = node;
   const url = node.currentSrc || node.src;
+  const cached = readyBitmaps.get(url);
+  if (cached && cached.width === w && cached.height === h) return cached;
   const known = prints.get(node);
   if (known?.url === url) return known.source || (alpha < 0.25 ? null : node);
-  if ((alpha > 0.1 && !shelf.has(url)) || w * h < 2.5e5) return node;
+  if (w * h < 2.5e5) return node;
   const print: Print = { url, source: null };
   const finish = (source: Media) => {
     print.source = source;
@@ -1633,7 +1645,7 @@ const printOf = (node: HTMLImageElement, alpha: number) => {
     bitmap => finish(bitmap.width === w && bitmap.height === h ? bitmap : node),
     () => finish(node)
   );
-  return null;
+  return alpha < 0.25 ? null : node;
 };
 
 const mediaSource = (node: Element, alpha = 1): Media | null => {
@@ -2440,8 +2452,14 @@ const isTorn = (node: Element) => {
 };
 
 const vectorSource = (node: Element, style: CSSStyleDeclaration, w: number, h: number) => {
-  const inner = [...node.querySelectorAll('*')].slice(0, 24).map(paintKey);
-  const key = [node.outerHTML, style.color, style.fill, style.stroke, ...inner, Math.round(w), Math.round(h)].join('|');
+  const liveNodes = node.getElementsByTagName('*');
+  if (liveNodes.length > 240) return null;
+  const inner: string[] = [];
+  const cap = Math.min(liveNodes.length, 24);
+  for (let i = 0; i < cap; i++) inner.push(paintKey(liveNodes[i]));
+  const vb = node.getAttribute('viewBox');
+  const sizeKey = vb ? vb : `${Math.round(w)}|${Math.round(h)}`;
+  const key = [node.outerHTML, style.color, style.fill, style.stroke, ...inner, sizeKey].join('|');
   const known = vectors.get(node);
   const last = known?.photo.ready ? known.photo.image : known?.last || null;
   if (known?.key === key) return last;
@@ -2453,7 +2471,7 @@ const vectorSource = (node: Element, style: CSSStyleDeclaration, w: number, h: n
     return drawn.photo.image;
   }
   const copy = node.cloneNode(true) as Element;
-  const from = [node, ...node.querySelectorAll('*')];
+  const from = [node, ...Array.from(liveNodes)];
   const to = [copy, ...copy.querySelectorAll('*')];
   if (from.length < 240) {
     from.forEach((source, i) => {
@@ -2470,9 +2488,12 @@ const vectorSource = (node: Element, style: CSSStyleDeclaration, w: number, h: n
     });
   }
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  copy.setAttribute('width', String(w));
-  copy.setAttribute('height', String(h));
-  if (!copy.getAttribute('viewBox')) copy.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const vbParts = vb ? vb.trim().split(/[\s,]+/).map(Number) : [];
+  const outW = vbParts.length === 4 && vbParts[2] > 0 ? vbParts[2] : Math.max(1, Math.round(w));
+  const outH = vbParts.length === 4 && vbParts[3] > 0 ? vbParts[3] : Math.max(1, Math.round(h));
+  copy.setAttribute('width', String(outW));
+  copy.setAttribute('height', String(outH));
+  if (!vb) copy.setAttribute('viewBox', `0 0 ${outW} ${outH}`);
   const torn = gatherLinks(copy, node.getRootNode() as Document | ShadowRoot);
   const markup = encodeURIComponent(new XMLSerializer().serializeToString(copy));
   const fresh = { key, photo: loadPhoto(`data:image/svg+xml;charset=utf-8,${markup}`, node), last, torn };

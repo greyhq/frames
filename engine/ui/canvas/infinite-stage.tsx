@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef } from "react";
+import { useEffect, useImperativeHandle, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 import type { SafeInsets, ViewportSnapshot } from "../types.ts";
 import {
@@ -6,6 +6,7 @@ import {
   computeVisibleCenter,
   computeZoomTarget,
   hitTestFrameAt,
+  setCurrentStageZoom,
 } from "./stage-camera.ts";
 import type { FrameHitTarget, InfiniteStageHandle } from "./stage-camera.ts";
 import { useStageGestures } from "./use-stage-gestures.ts";
@@ -38,6 +39,7 @@ export function InfiniteStage({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const pinLayersRef = useRef<HTMLCollectionOf<Element> | null>(null);
 
   const cameraRef = useRef<ViewportSnapshot>({ x: 0, y: 0, zoom: 1 });
   const targetRef = useRef<ViewportSnapshot | null>(null);
@@ -53,7 +55,30 @@ export function InfiniteStage({
   const lastReportedPercentRef = useRef(100);
   const animRafRef = useRef<number | null>(null);
   const springRafRef = useRef<number | null>(null);
+  const gestureTimerRef = useRef<number | null>(null);
+  const gesturingRef = useRef(false);
   const hasUserAdjustedRef = useRef(false);
+
+  const endGesture = () => {
+    if (gestureTimerRef.current !== null) {
+      window.clearTimeout(gestureTimerRef.current);
+      gestureTimerRef.current = null;
+    }
+    if (!gesturingRef.current) return;
+    gesturingRef.current = false;
+    if (stageRef.current) stageRef.current.style.willChange = "";
+  };
+
+  const bumpGesture = () => {
+    if (!gesturingRef.current && stageRef.current) {
+      gesturingRef.current = true;
+      stageRef.current.style.willChange = "transform";
+    }
+    if (gestureTimerRef.current !== null) window.clearTimeout(gestureTimerRef.current);
+    gestureTimerRef.current = window.setTimeout(endGesture, 140);
+  };
+
+  useEffect(() => endGesture, []);
 
   const cancelAnimations = () => {
     if (animRafRef.current !== null) {
@@ -70,11 +95,25 @@ export function InfiniteStage({
   const applyCameraToDom = (snapPixels = false) => {
     const stage = stageRef.current;
     if (!stage) return;
+    if (snapPixels) endGesture();
+    else bumpGesture();
     const { x, y, zoom } = cameraRef.current;
     const tx = snapPixels ? Math.round(x) : x;
     const ty = snapPixels ? Math.round(y) : y;
     stage.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
-    stage.style.setProperty("--fr-zoom", String(zoom));
+    setCurrentStageZoom(zoom);
+
+    // Update --fr-zoom only on live note pin overlays (never on .fr-stage, where an
+    // inherited custom property forces Blink style recalc across every frame node).
+    const pinLayers =
+      pinLayersRef.current ??
+      (pinLayersRef.current = stage.getElementsByClassName("fr-note-pin-layer"));
+    if (pinLayers.length > 0) {
+      const zoomStr = String(zoom);
+      for (let i = 0; i < pinLayers.length; i += 1) {
+        (pinLayers[i] as HTMLElement).style.setProperty("--fr-zoom", zoomStr);
+      }
+    }
 
     const percent = Math.round(zoom * 100);
     if (percent !== lastReportedPercentRef.current) {

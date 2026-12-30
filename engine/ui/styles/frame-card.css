@@ -69,6 +69,7 @@
   position: relative;
   border-radius: 16px;
   overflow: hidden;
+  contain: layout style paint;
   box-shadow: var(--fr-card-shadow);
   background-color: var(--background, #ffffff);
   color: var(--foreground, #171717);

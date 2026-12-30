@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { ReviewNote } from "../feedback/feedback.ts";
-import { hitTestFrameAt } from "./stage-camera.ts";
+import { getCurrentStageZoom, hitTestFrameAt } from "./stage-camera.ts";
 import type { FrameHitTarget } from "./stage-camera.ts";
 
 interface NotePinsLayerProps {
@@ -18,13 +18,20 @@ export function NotePinsLayer({
   onMoveNote,
 }: NotePinsLayerProps): ReactElement | null {
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
+  const layerRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (notes.length > 0 && layerRef.current) {
+      layerRef.current.style.setProperty("--fr-zoom", String(getCurrentStageZoom()));
+    }
+  }, [notes.length]);
 
   if (notes.length === 0) {
     return null;
   }
 
   return (
-    <div className="fr-note-pin-layer">
+    <div ref={layerRef} className="fr-note-pin-layer">
       {notes.map(({ note, number }) => (
         <button
           key={note.id}

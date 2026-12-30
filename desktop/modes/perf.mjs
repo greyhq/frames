@@ -47,7 +47,7 @@ export async function runPerfMode(cli, prestartedEnginePromise, appReadyTs, main
     let firstArtboardTs = 0;
     for (let i = 0; i < 200; i += 1) {
       const ready = await win.webContents.executeJavaScript(
-        `Boolean(document.querySelector('[data-slot="switch"]') && window.__frames)`,
+        `Boolean(document.querySelector('.fr-frame') && window.__frames)`,
       );
       if (ready) {
         firstArtboardTs = Date.now();
