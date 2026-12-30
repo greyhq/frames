@@ -186,7 +186,7 @@ if [ -d "$ICON_BUNDLE" ]; then
     --development-region en \
     --target-device mac \
     --minimum-deployment-target 26.0 \
-    --platform macosx >/dev/null 2>&1; then
+    --platform macosx >/dev/null 2>&1 && [ -f "$ICON_STAGE/AppIcon.icns" ]; then
     cp -f "$ICON_STAGE"/* "$APP_DIR/Contents/Resources/"
   elif [ -f "$REPO_ROOT/assets/icon.png" ]; then
     # fallback needed because GitHub Actions macos-15 runners ship Xcode 16 without macOS 26 .icon support; without it CI packaging fails
