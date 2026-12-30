@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import { MotionConfig } from "motion/react";
 import type {
   DiscoveredPage,
   FrameDefinition,
@@ -841,7 +840,6 @@ export function FramesApp({
                     showAppearanceBadge={themeMode === "both"}
                     Providers={Providers}
                     activities={getFrameActivities(frame.id)}
-                    interactive={interactive}
                     notes={
                       mode === "light" || themeMode === "dark"
                         ? getFrameNotes(frame.id)
@@ -870,24 +868,22 @@ export function FramesApp({
         data-canvas-tone={canvasTone}
       >
         {activePage && !activePage.compileError && activeFrames.length > 0 ? (
-          <MotionConfig reducedMotion={interactive ? "user" : "always"}>
-            <InfiniteStage
-              interactive={interactive}
-              noteMode={noteMode}
-              stageHandleRef={stageHandleRef}
-              onZoomPercentChange={zoomStore.set}
-              onFrameNoteClick={addNoteAtHit}
-              onFrameContextMenu={handleFrameContextMenu}
-            >
-              {themeMode === "light" || themeMode === "both"
-                ? renderThemeSection("light")
-                : null}
+          <InfiniteStage
+            interactive={interactive}
+            noteMode={noteMode}
+            stageHandleRef={stageHandleRef}
+            onZoomPercentChange={zoomStore.set}
+            onFrameNoteClick={addNoteAtHit}
+            onFrameContextMenu={handleFrameContextMenu}
+          >
+            {themeMode === "light" || themeMode === "both"
+              ? renderThemeSection("light")
+              : null}
 
-              {themeMode === "dark" || themeMode === "both"
-                ? renderThemeSection("dark")
-                : null}
-            </InfiniteStage>
-          </MotionConfig>
+            {themeMode === "dark" || themeMode === "both"
+              ? renderThemeSection("dark")
+              : null}
+          </InfiniteStage>
         ) : (
           <div className="fr-empty-canvas" />
         )}

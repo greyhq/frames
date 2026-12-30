@@ -48,7 +48,6 @@ Use Frames to sketch and compare UI variations with a repository's real componen
    ```
    - Add `data-frame-block="<block-id>"` on logical sections inside frames (enables live edit highlights, pinned review notes, close-up screenshots, and layout inspection).
    - Frames wrap to a new row automatically once a row passes ~4000px wide (or set `export const columns = 3`). Add `group: "Headers"` on frames to organize multi-section explorations into labeled rows.
-   - Frames pauses CSS and `motion/react` animations outside Interact mode (`I`). For timer-driven demo loops, check `useReducedMotionConfig()` from `motion/react` so frames rest cleanly until Interact mode is toggled on.
    - Edit `.frames/*.tsx` directly with your file editing tool rather than fragile regex/script patching.
 
 5. **Verify layout, spacing, and crisp alignment before presenting:**

@@ -116,15 +116,6 @@ html[data-canvas-tone="dark"] body {
   cursor: crosshair;
 }
 
-/* Pause CSS animations & transitions inside frames unless Interact Mode (I) is active. */
-.fr-viewport[data-interactive="false"] .fr-frame-surface,
-.fr-viewport[data-interactive="false"] .fr-frame-surface *,
-.fr-viewport[data-interactive="false"] .fr-frame-surface *::before,
-.fr-viewport[data-interactive="false"] .fr-frame-surface *::after {
-  animation-play-state: paused !important;
-  transition-duration: 0s !important;
-}
-
 /* Pure 2D transform container — intentionally NO `will-change: transform` so
    WebKit always re-rasterizes vector text cleanly at any zoom level. */
 .fr-stage {

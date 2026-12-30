@@ -56,8 +56,6 @@ interface FrameCardProps {
   Providers?: ComponentType<{ children: ReactNode }> | null;
   /** Active live-editing entries targeting this frame or blocks inside it. */
   activities?: LiveActivityEntry[];
-  /** Whether frame animations & interactive controls are active (default true). */
-  interactive?: boolean;
   /** Local review notes pinned to this frame. */
   notes?: Array<{ note: ReviewNote; number: number }>;
   activeNoteId?: string | null;
@@ -92,7 +90,6 @@ export function FrameCard({
   showAppearanceBadge,
   Providers = null,
   activities = [],
-  interactive = true,
   notes = [],
   activeNoteId = null,
   onOpenNote,
@@ -171,31 +168,6 @@ export function FrameCard({
     prevFrameSigRef.current = currentSig;
     prevBlockSigsRef.current = nextBlockSigs;
   }, [frame.render]);
-
-  useEffect(() => {
-    const surface = surfaceRef.current;
-    if (!surface || typeof surface.getAnimations !== "function") {
-      return;
-    }
-    const syncAnimations = () => {
-      for (const anim of surface.getAnimations({ subtree: true })) {
-        try {
-          if (interactive) {
-            if (anim.playState === "paused") anim.play();
-          } else {
-            anim.pause();
-          }
-        } catch {
-          // ignore finished or non-pausable animations
-        }
-      }
-    };
-    syncAnimations();
-    if (!interactive) {
-      const raf = requestAnimationFrame(syncAnimations);
-      return () => cancelAnimationFrame(raf);
-    }
-  }, [interactive, frame.render]);
 
   useEffect(() => {
     return () => {
