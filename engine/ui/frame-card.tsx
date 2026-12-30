@@ -4,6 +4,8 @@ import type { FrameDefinition, LiveActivityEntry } from "./types.ts";
 import type { ReviewNote } from "./feedback.ts";
 import { hitTestFrameAt } from "./infinite-stage.tsx";
 import type { FrameHitTarget } from "./infinite-stage.tsx";
+import { validateBlockIds } from "./validate.ts";
+import type { NamingIssue } from "./validate.ts";
 
 interface ErrorBoundaryState {
   error: Error | null;
@@ -59,6 +61,8 @@ interface FrameCardProps {
   /** Local review notes pinned to this frame. */
   notes?: Array<{ note: ReviewNote; number: number }>;
   activeNoteId?: string | null;
+  /** Optional page/frame-level naming convention warnings (non-blocking on canvas). */
+  namingIssues?: NamingIssue[];
   onOpenNote?: (note: ReviewNote, clientX: number, clientY: number) => void;
   onMoveNote?: (noteId: string, hit: FrameHitTarget) => void;
 }
@@ -92,6 +96,7 @@ export function FrameCard({
   activities = [],
   notes = [],
   activeNoteId = null,
+  namingIssues = [],
   onOpenNote,
   onMoveNote,
 }: FrameCardProps): ReactElement {
@@ -105,6 +110,7 @@ export function FrameCard({
   const [autoFrameUpdated, setAutoFrameUpdated] = useState(false);
   const [autoChangedBlockIds, setAutoChangedBlockIds] = useState<string[]>([]);
   const [blockRects, setBlockRects] = useState<HighlightedBlockRect[]>([]);
+  const [blockNamingIssues, setBlockNamingIssues] = useState<NamingIssue[]>([]);
 
   const width = frame.width ?? 1280;
   const heightLabel = frame.height ? `${width} × ${frame.height}` : `${width}px`;
@@ -134,9 +140,11 @@ export function FrameCard({
     );
     const nextBlockSigs = new Map<string, string>();
     const changedBlocks: string[] = [];
+    const rawBlockIds: string[] = [];
 
     for (const el of blockEls) {
-      const id = el.dataset.frameBlock;
+      const id = el.getAttribute("data-frame-block") ?? "";
+      rawBlockIds.push(id);
       if (!id) {
         continue;
       }
@@ -147,6 +155,8 @@ export function FrameCard({
         changedBlocks.push(id);
       }
     }
+
+    setBlockNamingIssues(validateBlockIds(rawBlockIds, frame.id));
 
     if (
       renderChanged &&
@@ -246,6 +256,18 @@ export function FrameCard({
     setBlockRects(rects);
   }, [activities, autoChangedBlockIds, frame]);
 
+  const allNamingIssues =
+    namingIssues.length > 0 || blockNamingIssues.length > 0
+      ? [...namingIssues, ...blockNamingIssues]
+      : [];
+  const namingTooltip = allNamingIssues
+    .map((issue) =>
+      issue.suggestion
+        ? `${issue.message} → ${issue.suggestion}`
+        : issue.message,
+    )
+    .join("\n");
+
   return (
     <section
       className="fr-frame"
@@ -255,6 +277,13 @@ export function FrameCard({
       <header className="fr-frame-header">
         <div className="fr-frame-title-group">
           <span className="fr-frame-title">{frame.title}</span>
+          {allNamingIssues.length > 0 ? (
+            <span className="fr-naming-badge" title={namingTooltip}>
+              {allNamingIssues.length === 1
+                ? "Naming"
+                : `${allNamingIssues.length} naming`}
+            </span>
+          ) : null}
           {editStatus && editLabel ? (
             <span className="fr-edit-caption">{editLabel}</span>
           ) : null}

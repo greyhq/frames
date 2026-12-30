@@ -297,6 +297,7 @@ async function copyFramePngToClipboard(engineUrl, opts) {
     page: pageId,
     frame: frameId,
     theme,
+    strict: "0",
   });
   const captureWin = new BrowserWindow({
     width: 1600,
@@ -457,6 +458,7 @@ function formatHeadlessErrorPayload(state, pageErrors) {
     ...(typeof details.line === "number" ? { line: details.line } : {}),
     ...(typeof details.column === "number" ? { column: details.column } : {}),
     ...(details.frame ? { frame: details.frame } : {}),
+    ...(Array.isArray(details.issues) ? { issues: details.issues } : {}),
     ...(Array.isArray(details.availableFrames) ? { availableFrames: details.availableFrames } : {}),
     ...(pageErrors.length > 0 ? { pageErrors } : {}),
   };

@@ -1,7 +1,15 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { DiscoveredPage, FrameDefinition, ProjectInfo } from "./types.ts";
 import { FrameCard, FrameErrorBoundary } from "./frame-card.tsx";
 import { layoutFrameRows } from "./layout.ts";
+import {
+  formatNamingSummary,
+  validateBlockIds,
+  validateFrameDefinitions,
+  validatePageId,
+} from "./validate.ts";
+import type { NamingIssue } from "./validate.ts";
 
 interface CaptureViewProps {
   project: ProjectInfo;
@@ -10,6 +18,7 @@ interface CaptureViewProps {
   pageId: string;
   frameId: string;
   theme: "light" | "dark";
+  strict?: boolean;
 }
 
 function normalizeFrames(page: DiscoveredPage): FrameDefinition[] {
@@ -33,8 +42,8 @@ function normalizeFrames(page: DiscoveredPage): FrameDefinition[] {
 }
 
 /**
- * Lightweight headless capture root for `frames screenshot` — skips DesktopChrome,
- * WebGL2 GlassSurface, motion/react, and InfiniteStage completely.
+ * Lightweight headless capture root for `frames screenshot` and `frames inspect` —
+ * skips DesktopChrome, WebGL2 GlassSurface, motion/react, and InfiniteStage completely.
  */
 export function CaptureView({
   project,
@@ -43,9 +52,54 @@ export function CaptureView({
   pageId,
   frameId,
   theme,
+  strict = true,
 }: CaptureViewProps): ReactElement {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [blockIssues, setBlockIssues] = useState<NamingIssue[]>([]);
+
   const targetPage =
     pages.find((p) => p.id === pageId) ?? pages[0] ?? null;
+
+  const list = targetPage && !targetPage.compileError ? normalizeFrames(targetPage) : [];
+  const targetFrame = frameId
+    ? list.find((f) => f.id === frameId) ?? null
+    : null;
+
+  const staticIssues: NamingIssue[] =
+    strict && targetPage && !targetPage.compileError
+      ? [
+          ...validatePageId(targetPage.id),
+          ...validateFrameDefinitions(list, targetPage.id),
+        ]
+      : [];
+
+  useLayoutEffect(() => {
+    if (!strict || !targetPage || targetPage.compileError || staticIssues.length > 0) {
+      return;
+    }
+    const root = rootRef.current;
+    if (!root) {
+      return;
+    }
+    const found: NamingIssue[] = [];
+    const surfaces = Array.from(
+      root.querySelectorAll<HTMLElement>(".fr-frame-surface"),
+    );
+    for (const surface of surfaces) {
+      const fId =
+        surface.dataset.frameId ||
+        surface.closest<HTMLElement>("[data-frame-id]")?.dataset.frameId ||
+        targetFrame?.id ||
+        "default";
+      const ids = Array.from(
+        surface.querySelectorAll<HTMLElement>("[data-frame-block]"),
+      ).map((el) => el.getAttribute("data-frame-block") ?? "");
+      found.push(...validateBlockIds(ids, fId, targetPage.id));
+    }
+    if (found.length > 0) {
+      setBlockIssues(found);
+    }
+  }, [strict, targetPage, targetFrame?.id, staticIssues.length]);
 
   if (targetPage?.compileError) {
     return (
@@ -58,11 +112,6 @@ export function CaptureView({
       </div>
     );
   }
-
-  const list = targetPage ? normalizeFrames(targetPage) : [];
-  const targetFrame = frameId
-    ? list.find((f) => f.id === frameId) ?? null
-    : null;
 
   if (frameId && !targetFrame) {
     const payload = {
@@ -81,6 +130,23 @@ export function CaptureView({
     );
   }
 
+  const allNamingIssues = staticIssues.length > 0 ? staticIssues : blockIssues;
+  if (strict && allNamingIssues.length > 0) {
+    const summary = formatNamingSummary(allNamingIssues);
+    return (
+      <div
+        className="fr-frame-error"
+        data-error-kind="naming-error"
+        data-error-json={JSON.stringify({
+          error: summary,
+          issues: allNamingIssues,
+        })}
+      >
+        {summary}
+      </div>
+    );
+  }
+
   if (targetFrame) {
     const width = targetFrame.width ?? 1280;
     const surfaceClasses = [
@@ -93,12 +159,14 @@ export function CaptureView({
 
     return (
       <div
+        ref={rootRef}
         id="frames-capture-target"
         className="fr-capture-root"
         style={{ width: `${width}px` }}
       >
         <div
           className={surfaceClasses}
+          data-frame-id={targetFrame.id}
           style={{
             width: `${width}px`,
             height: targetFrame.height ? `${targetFrame.height}px` : undefined,
@@ -127,6 +195,7 @@ export function CaptureView({
 
   return (
     <div
+      ref={rootRef}
       id="frames-capture-target"
       className="fr-capture-root"
       data-canvas-tone={theme}

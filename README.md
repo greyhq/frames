@@ -68,7 +68,7 @@ export const frames = [
 
 - **Automatic wrapping & groups:** Frames wrap into rows automatically once a row exceeds ~4000px (or set `export const columns = 3`), and frames with a `group: "Headers"` label stack into labeled rows.
 - **Shared helpers & providers:** Put reusable building blocks or mock data in `.frames/_components/` (`_`-prefixed files/folders are hidden from the page switcher) and an optional wrapper in `.frames/_providers.tsx`.
-- **Agent screenshots & layout inspection:** `frames screenshot <repo> --page <id> --frame <id> [-o /tmp/frame.png]` captures a 2× Retina PNG, `--block <id>` or `--selector "<css>"` captures a 3× close-up crop, and `frames inspect` prints exact rendered bounding boxes, row spacing, and overflow flags. Compile and render errors fail fast as structured JSON.
+- **Agent screenshots & layout inspection:** `frames screenshot <repo> --page <id> --frame <id> [-o /tmp/frame.png]` captures a 2× Retina PNG, `--block <id>` or `--selector "<css>"` captures a 3× close-up crop, and `frames inspect` prints exact rendered bounding boxes, row spacing, and overflow flags. Compile errors, render errors, and non-`kebab-case`/duplicate page, frame, or block IDs fail fast as structured JSON.
 - **Quick feedback for your agent:** Right-click any frame/block to copy its reference, copy a 2× PNG, or drop numbered review notes (`N`), then click **Copy feedback** to paste structured notes straight into chat.
 - **Live edit highlights:** File changes hot-reload automatically and highlight the changed frame, `[data-frame-block]`, and page switcher row. For pre-save highlights, wire `frames hook pre` and `frames hook post` into your agent’s `PreToolUse` / `PostToolUse` hooks.
 

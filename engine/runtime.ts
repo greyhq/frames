@@ -14,6 +14,8 @@ import {
   resolveFramesConfig,
 } from "./config.ts";
 import { framesVitePlugin } from "./vite-plugin-frames.ts";
+import { validateFrameDefinitions, validatePageId } from "./ui/validate.ts";
+import type { NamingIssue } from "./ui/validate.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -272,7 +274,9 @@ export interface FramesContextResult {
   }>;
   sharedFiles: string[];
   uiComponents: string[];
+  namingIssues?: NamingIssue[];
   conventions: {
+    naming: string;
     sharedHelpers: string;
     providersWrapper: string;
     blockHighlightAttr: string;
@@ -299,6 +303,19 @@ export function getFramesContext(projectDir: string): FramesContextResult {
     };
   });
 
+  const namingIssues: NamingIssue[] = [];
+  for (const page of pages) {
+    namingIssues.push(...validatePageId(page.id));
+    if (page.frames.length > 0) {
+      namingIssues.push(
+        ...validateFrameDefinitions(
+          page.frames.map((f) => ({ id: f.id, title: f.title ?? f.id })),
+          page.id,
+        ),
+      );
+    }
+  }
+
   return {
     projectName: config.projectName,
     projectRoot: config.projectRoot,
@@ -308,10 +325,12 @@ export function getFramesContext(projectDir: string): FramesContextResult {
     pages,
     sharedFiles: listSharedFrameFiles(config.framesDir),
     uiComponents: discoverUiComponentSpecifiers(config.projectRoot),
+    ...(namingIssues.length > 0 ? { namingIssues } : {}),
     conventions: {
+      naming: "Use unique kebab-case IDs for page filenames (.frames/<kebab-case>.tsx), frame.id, and data-frame-block (enforced by frames screenshot/inspect).",
       sharedHelpers: "Put reusable exploration components/fixtures in .frames/_components/ or _-prefixed files (ignored by page switcher).",
       providersWrapper: "Optional .frames/_providers.tsx default export automatically wraps every frame.",
-      blockHighlightAttr: 'Add data-frame-block="<id>" on sections to highlight blocks via `frames activity` and HMR diffs.',
+      blockHighlightAttr: 'Add data-frame-block="<kebab-case-id>" on sections for HMR glow, close-up --block captures, and frames inspect.',
     },
     commands: {
       screenshot: `frames screenshot ${config.projectRoot} --page <pageId> --frame <frameId> --theme light -o /tmp/frame.png`,

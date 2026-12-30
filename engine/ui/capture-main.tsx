@@ -11,6 +11,7 @@ if (rootEl) {
   const pageId = params.get("page") ?? "";
   const frameId = params.get("frame") ?? "";
   const theme = params.get("theme") === "dark" ? "dark" : "light";
+  const strict = params.get("strict") !== "0";
   createRoot(rootEl).render(
     <StrictMode>
       <CaptureView
@@ -20,6 +21,7 @@ if (rootEl) {
         pageId={pageId}
         frameId={frameId}
         theme={theme}
+        strict={strict}
       />
     </StrictMode>,
   );

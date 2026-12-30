@@ -29,6 +29,7 @@ import GlassSurface from "./glass-surface.tsx";
 import { InfiniteStage } from "./infinite-stage.tsx";
 import type { FrameHitTarget, InfiniteStageHandle } from "./infinite-stage.tsx";
 import { layoutFrameRows } from "./layout.ts";
+import { validateFrameDefinitions, validatePageId } from "./validate.ts";
 
 interface FramesAppProps {
   project: ProjectInfo;
@@ -820,6 +821,18 @@ export function FramesApp({
     columns: activePage?.module.columns,
   });
 
+  const pageNamingIssues = activePage
+    ? [
+        ...validatePageId(activePage.id),
+        ...validateFrameDefinitions(activeFrames, activePage.id),
+      ]
+    : [];
+
+  const getFrameNamingIssues = (frameId: string) =>
+    pageNamingIssues.filter(
+      (issue) => issue.target === "page" || issue.frameId === frameId,
+    );
+
   const renderThemeSection = (mode: "light" | "dark") => (
     <div className="fr-board-theme-section">
       {frameGroups.map((group) => (
@@ -850,6 +863,7 @@ export function FramesApp({
                         : []
                     }
                     activeNoteId={editingNote?.noteId ?? null}
+                    namingIssues={getFrameNamingIssues(frame.id)}
                     onOpenNote={(note, anchorX, anchorY) =>
                       setEditingNote({ noteId: note.id, anchorX, anchorY })
                     }
