@@ -278,9 +278,9 @@ export interface FramesContextResult {
     blockHighlightAttr: string;
   };
   commands: {
-    activityStart: string;
-    activityClear: string;
     screenshot: string;
+    screenshotBlock: string;
+    inspect: string;
   };
 }
 
@@ -314,9 +314,9 @@ export function getFramesContext(projectDir: string): FramesContextResult {
       blockHighlightAttr: 'Add data-frame-block="<id>" on sections to highlight blocks via `frames activity` and HMR diffs.',
     },
     commands: {
-      activityStart: `frames activity start ${config.projectRoot} --page <pageId> --frame <frameId> --block <blockId> --label "<status>"`,
-      activityClear: `frames activity clear ${config.projectRoot}`,
       screenshot: `frames screenshot ${config.projectRoot} --page <pageId> --frame <frameId> --theme light -o /tmp/frame.png`,
+      screenshotBlock: `frames screenshot ${config.projectRoot} --page <pageId> --frame <frameId> --block <blockId> --theme light -o /tmp/block.png`,
+      inspect: `frames inspect ${config.projectRoot} --page <pageId> --frame <frameId> --theme light`,
     },
   };
 }
@@ -558,7 +558,9 @@ export async function startFramesServer(
 
   const projectHash = crypto
     .createHash("sha1")
-    .update(config.projectRoot)
+    .update(
+      [config.projectRoot, engineRoot, reactDir ?? "", reactDomDir ?? ""].join("\n"),
+    )
     .digest("hex")
     .slice(0, 12);
   const cacheDir = path.join(os.tmpdir(), "frames-vite-cache", projectHash);
@@ -587,6 +589,9 @@ export async function startFramesServer(
       host: "127.0.0.1",
       port,
       strictPort: Boolean(options?.port),
+      hmr: {
+        overlay: false,
+      },
       warmup: {
         clientFiles: ["./ui/main.tsx", "./ui/frames-app.tsx"],
       },
@@ -596,7 +601,16 @@ export async function startFramesServer(
       },
     },
     optimizeDeps: {
+      entries: [
+        "./ui/main.tsx",
+        "./ui/capture-main.tsx",
+        ...discoverFrameFiles(config.framesDir),
+        ...(findProvidersFile(config.framesDir)
+          ? [findProvidersFile(config.framesDir)!]
+          : []),
+      ],
       include: ["react", "react-dom", "react-dom/client", "motion/react"],
+      holdUntilCrawlEnd: true,
     },
   });
 

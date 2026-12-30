@@ -48,51 +48,97 @@ function readActivityFile(activityPath: string): LiveActivityEntry[] {
   }
 }
 
+function stripAnsi(text: string): string {
+  return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+function getLatestHelperMtimeMs(framesDir: string): number {
+  let latest = 0;
+  if (!fs.existsSync(framesDir)) {
+    return latest;
+  }
+  const walk = (dir: string, insideHelper: boolean) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const full = path.join(dir, entry.name);
+      const isHelper = insideHelper || entry.name.startsWith("_");
+      if (entry.isDirectory()) {
+        walk(full, isHelper);
+      } else if (isHelper && /\.(tsx|jsx|ts|js)$/.test(entry.name)) {
+        try {
+          const m = fs.statSync(full).mtimeMs;
+          if (m > latest) latest = m;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+  walk(framesDir, false);
+  return latest;
+}
+
 function generateManifestModule(config: ResolvedFramesConfig): string {
   const files = discoverFrameFiles(config.framesDir);
   const providersFile = findProvidersFile(config.framesDir);
+  const helperMtime = Math.trunc(getLatestHelperMtimeMs(config.framesDir));
 
-  const pageEntries = files.map((absPath, index) => {
+  const pageEntries = files.map((absPath) => {
     const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
     const folder = path.dirname(relPath) === "." ? "" : path.dirname(relPath);
     const stat = fs.statSync(absPath);
     const id = relPath.replace(/\.(tsx|jsx)$/, "");
+    const ver = Math.max(Math.trunc(stat.mtimeMs), helperMtime);
     return {
-      varName: `page_${index}`,
       id,
       relPath,
       folder,
       fallbackTitle: toDisplayLabel(relPath),
       mtimeMs: stat.mtimeMs,
-      importPath: toViteFsPath(absPath),
+      importUrl: `${toViteFsPath(absPath)}?t=${ver}`,
     };
   });
 
-  const imports = pageEntries
-    .map((entry) => `import * as ${entry.varName} from ${JSON.stringify(entry.importPath)};`)
-    .join("\n");
+  const providersUrl = providersFile
+    ? `${toViteFsPath(providersFile)}?t=${Math.max(Math.trunc(fs.statSync(providersFile).mtimeMs), helperMtime)}`
+    : null;
+  const providersRelPath = providersFile
+    ? path.relative(config.framesDir, providersFile).split(path.sep).join("/")
+    : null;
 
-  const providersImport = providersFile
-    ? `import ProvidersComponent from ${JSON.stringify(toViteFsPath(providersFile))};`
-    : "const ProvidersComponent = null;";
+  return `async function fetchCompileError(relPath, fallbackErr) {
+  try {
+    const res = await fetch("/__frames/compile-error?file=" + encodeURIComponent(relPath));
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.message) return data;
+    }
+  } catch {
+    // fall through
+  }
+  return {
+    file: ".frames/" + relPath,
+    message: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
+  };
+}
 
-  const pagesArray = pageEntries
-    .map(
-      (entry) => `  {
-    id: ${JSON.stringify(entry.id)},
-    relPath: ${JSON.stringify(entry.relPath)},
-    folder: ${JSON.stringify(entry.folder)},
-    fallbackTitle: ${JSON.stringify(entry.fallbackTitle)},
-    mtimeMs: ${entry.mtimeMs},
-    module: ${entry.varName},
-  }`,
-    )
-    .join(",\n");
+async function safeLoadModule(url, relPath) {
+  try {
+    const mod = await import(/* @vite-ignore */ url);
+    return { module: mod, compileError: null };
+  } catch (err) {
+    return { module: {}, compileError: await fetchCompileError(relPath, err) };
+  }
+}
 
-  return `${imports}
-${providersImport}
+const providersLoaded = ${
+    providersUrl && providersRelPath
+      ? `await safeLoadModule(${JSON.stringify(providersUrl)}, ${JSON.stringify(providersRelPath)})`
+      : "{ module: { default: null }, compileError: null }"
+  };
 
-export const Providers = ProvidersComponent;
+export const Providers = providersLoaded.module?.default ?? null;
+export const providersError = providersLoaded.compileError;
 
 export const project = ${JSON.stringify({
     name: config.projectName,
@@ -102,9 +148,22 @@ export const project = ${JSON.stringify({
     configFilePath: config.configFilePath,
   })};
 
-export const pages = [
-${pagesArray}
-];
+const pageSpecs = ${JSON.stringify(pageEntries)};
+
+export const pages = await Promise.all(
+  pageSpecs.map(async (spec) => {
+    const loaded = await safeLoadModule(spec.importUrl, spec.relPath);
+    return {
+      id: spec.id,
+      relPath: spec.relPath,
+      folder: spec.folder,
+      fallbackTitle: spec.fallbackTitle,
+      mtimeMs: spec.mtimeMs,
+      module: loaded.module,
+      compileError: loaded.compileError,
+    };
+  }),
+);
 `;
 }
 
@@ -350,6 +409,50 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
         res.end(JSON.stringify({ entries: getMergedActivities() }));
       });
 
+      devServer.middlewares.use("/__frames/compile-error", async (req, res) => {
+        res.setHeader("Content-Type", "application/json");
+        try {
+          const parsedUrl = new URL(req.url ?? "", "http://127.0.0.1");
+          const relFile = parsedUrl.searchParams.get("file") ?? "";
+          const absFile = path.resolve(config.framesDir, relFile);
+          const framesRootWithSep = config.framesDir.endsWith(path.sep)
+            ? config.framesDir
+            : config.framesDir + path.sep;
+          if (!absFile.startsWith(framesRootWithSep) || !fs.existsSync(absFile)) {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ file: `.frames/${relFile}`, message: "File not found" }));
+            return;
+          }
+          const existingMod = devServer.moduleGraph.getModuleById(absFile);
+          if (existingMod) {
+            devServer.moduleGraph.invalidateModule(existingMod);
+          }
+          await devServer.transformRequest(toViteFsPath(absFile));
+          res.end(JSON.stringify({ ok: true }));
+        } catch (err) {
+          const e = err as {
+            message?: string;
+            frame?: string;
+            plugin?: string;
+            loc?: { line?: number; column?: number };
+          };
+          const parsedUrl = new URL(req.url ?? "", "http://127.0.0.1");
+          const relFile = parsedUrl.searchParams.get("file") ?? "";
+          res.end(
+            JSON.stringify({
+              file: `.frames/${relFile}`,
+              message: stripAnsi(e.message || String(err)),
+              ...(typeof e.loc?.line === "number" ? { line: e.loc.line } : {}),
+              ...(typeof e.loc?.column === "number" ? { column: e.loc.column } : {}),
+              ...(typeof e.frame === "string" && e.frame.trim()
+                ? { frame: stripAnsi(e.frame) }
+                : {}),
+              ...(typeof e.plugin === "string" ? { plugin: e.plugin } : {}),
+            }),
+          );
+        }
+      });
+
       if (perfEnabled) {
         devServer.middlewares.use("/__frames/perf", (_req, res) => {
           res.setHeader("Content-Type", "application/json");
@@ -430,7 +533,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
           broadcastActivities();
           return;
         }
-        if (changedPath.startsWith(config.framesDir) && /\.(tsx|jsx)$/.test(changedPath)) {
+        if (changedPath.startsWith(config.framesDir) && /\.(tsx|jsx|ts|js)$/.test(changedPath)) {
           const pageId = isPageFile(changedPath);
           if (pageId) {
             markAutoPageEditing(pageId);
@@ -444,6 +547,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
               void server.reloadModule(cssMod);
             }
           }
+          invalidateManifest();
         }
       };
 

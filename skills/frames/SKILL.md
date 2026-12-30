@@ -21,8 +21,8 @@ Use Frames to sketch and compare UI variations with a repository's real componen
    ```
    Creates `.frames/` and adds it to `.git/info/exclude` (never modifies tracked `.gitignore`).
 
-3. **Compose instead of copy-pasting:**
-   - Import real primitives from the repo (`uiComponents` returned by `frames context`).
+3. **Start from real components — don't invent mock shells:**
+   - Import real primitives from the repo (`uiComponents` returned by `frames context`) and mirror or import the real parent card/layout shell before drawing inside it.
    - Put reusable exploration building blocks and mock data in `.frames/_components/*.tsx` or `_`-prefixed files — Frames ignores `_`-prefixed files/folders in the page switcher while still hot-reloading them.
    - If frames share context providers (TooltipProvider, QueryClient, router stub), put a default-exported wrapper in `.frames/_providers.tsx`; Frames wraps every frame with it automatically.
 
@@ -46,12 +46,25 @@ Use Frames to sketch and compare UI variations with a repository's real componen
      },
    ];
    ```
-   Add `data-frame-block="<block-id>"` on logical sections inside frames. Frames automatically detects file edits, diffs which frame and block changed, and highlights them (plus the page row in the switcher dropdown) with zero extra CLI calls.
-   Frames wrap to a new row automatically once a row passes ~4000px wide (or set `export const columns = 3`). Add `group: "Headers"` on frames to organize multi-section explorations into labeled rows on the canvas.
+   - Add `data-frame-block="<block-id>"` on logical sections inside frames (enables live edit highlights, pinned review notes, close-up screenshots, and layout inspection).
+   - Frames wrap to a new row automatically once a row passes ~4000px wide (or set `export const columns = 3`). Add `group: "Headers"` on frames to organize multi-section explorations into labeled rows.
+   - Frames pauses CSS and `motion/react` animations outside Interact mode (`I`). For timer-driven demo loops, check `useReducedMotionConfig()` from `motion/react` so frames rest cleanly until Interact mode is toggled on.
+   - Edit `.frames/*.tsx` directly with your file editing tool rather than fragile regex/script patching.
 
-5. **Verify with a 2x Retina screenshot (and inspect it):**
-   ```bash
-   frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme light -o /tmp/frame-light.png
-   frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme dark -o /tmp/frame-dark.png
-   ```
-   If the frame throws during render, `frames screenshot` fails fast (exit code 1) with structured JSON containing the error message instead of returning an error screenshot.
+5. **Verify layout, spacing, and crisp alignment before presenting:**
+   - **Full frame in both themes (2× Retina):**
+     ```bash
+     frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme light -o /tmp/frame-light.png
+     frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme dark -o /tmp/frame-dark.png
+     ```
+   - **Zoomed-in close-ups (3× Retina)** for intricate details (connector dots/lines, arrows, icon/text baselines, badges, tight borders) — never verify fine alignment from shrunk or tiled overview images:
+     ```bash
+     frames screenshot <project-dir> --page <page-id> --frame <frame-id> --block <block-id> -o /tmp/block-zoom.png
+     frames screenshot <project-dir> --page <page-id> --frame <frame-id> --selector ".my-row" --scale 3 -o /tmp/row-zoom.png
+     ```
+   - **Exact geometry & spacing measurement** (no guessing pixels from screenshots):
+     ```bash
+     frames inspect <project-dir> --page <page-id> --frame <frame-id> [--selector "<css>"]
+     ```
+     Returns frame `width × height`, every `[data-frame-block]` rect (`x, y, width, height, centerX, centerY, overflowsFrame`), and for `--selector` matches, exact `gapFromPrevY`, `stepFromPrevY`, and `gapFromPrevX`.
+   - Compile errors (invalid JSX/TSX) and runtime render errors fail fast (exit code 1) with structured JSON (`file`, `line`, `column`, `error`, `frame`) and never crash other pages in the desktop app.

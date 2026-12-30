@@ -61,12 +61,33 @@ APP_PATH="$(cd "$BIN_DIR/../../.." && pwd)"
 APP_BIN="$APP_PATH/Contents/MacOS/Frames"
 CLI_ENTRY="$APP_PATH/Contents/Resources/app/cli-entry.mjs"
 
+# Strip caller NODE_OPTIONS so packaged Electron never prints "Most NODE_OPTIONs are not supported".
+unset NODE_OPTIONS
+
+run_headless_electron() {
+  local err_file
+  err_file="$(mktemp "${TMPDIR:-/tmp}/frames-stderr.XXXXXX")"
+  local rc=0
+  "$APP_BIN" --disable-logging "$@" 2>"$err_file" || rc=$?
+  if [ -s "$err_file" ]; then
+    grep -Ev 'NODE_OPTIONs are not supported|sandbox_extension_issue_file failed|Inconsistent LRU|Critical error found -8|DevTools listening on' "$err_file" >&2 || true
+  fi
+  rm -f "$err_file"
+  return "$rc"
+}
+
 CMD="${1:-}"
 
 case "$CMD" in
   screenshot)
     shift
-    exec "$APP_BIN" --screenshot "$@"
+    run_headless_electron --screenshot "$@"
+    exit $?
+    ;;
+  inspect)
+    shift
+    run_headless_electron --frames-inspect "$@"
+    exit $?
     ;;
   init)
     shift
@@ -108,7 +129,8 @@ Usage:
   frames init [project-dir]              Create .frames/, exclude in git, add starter frame
   frames context [project-dir]           Print compact JSON context (pages, frames, UI components)
   frames list [project-dir]              Print discovered pages in .frames/ as JSON
-  frames screenshot [project-dir] [opts] Capture a 2x Retina PNG of a frame or page
+  frames screenshot [project-dir] [opts] Capture a 2x/3x Retina PNG (supports --block & --selector)
+  frames inspect [project-dir] [opts]    Print rendered frame & block bounding boxes / spacing JSON
   frames hook <pre|post> [file]          Optional agent hook for pre-save edit highlights
   frames --web [project-dir]             Run engine in browser mode
 HELP
@@ -144,6 +166,7 @@ chmod +x "$APP_BIN_DIR/frames"
 if [ "$STANDALONE" = "1" ]; then
   echo "Bundling standalone engine + runtime dependencies into Frames.app…"
   cp -R "$REPO_ROOT/engine" "$APP_RES/engine"
+  rm -rf "$APP_RES/engine/__tests__"
   cp "$REPO_ROOT/package.json" "$APP_RES/package.json"
   node -e '
     const fs = require("node:fs");

@@ -38,6 +38,15 @@ export interface FramesPageModule {
   default?: () => ReactNode;
 }
 
+export interface PageCompileError {
+  file: string;
+  message: string;
+  line?: number;
+  column?: number;
+  frame?: string;
+  plugin?: string;
+}
+
 export interface DiscoveredPage {
   id: string;
   relPath: string;
@@ -45,6 +54,7 @@ export interface DiscoveredPage {
   fallbackTitle: string;
   mtimeMs: number;
   module: FramesPageModule;
+  compileError?: PageCompileError | null;
 }
 
 export interface ProjectInfo {

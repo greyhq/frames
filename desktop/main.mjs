@@ -164,8 +164,12 @@ function parseCliArgs(argv) {
   let outputPath = "";
   let pageId = "";
   let frameId = "";
+  let blockId = "";
+  let selector = "";
+  let pad = 16;
   let theme = "light";
   let scale = 2;
+  let scaleExplicit = false;
   let spawnTs = MAIN_ENTRY_TS;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -187,6 +191,11 @@ function parseCliArgs(argv) {
       if (args[i + 1] && !args[i + 1].startsWith("-")) {
         projectDir = args[++i];
       }
+    } else if (arg === "--frames-inspect") {
+      mode = "inspect";
+      if (args[i + 1] && !args[i + 1].startsWith("-")) {
+        projectDir = args[++i];
+      }
     } else if (arg === "--new") {
       newWindow = true;
     } else if (arg === "--project" && args[i + 1]) {
@@ -199,13 +208,28 @@ function parseCliArgs(argv) {
       pageId = args[++i];
     } else if (arg === "--frame" && args[i + 1]) {
       frameId = args[++i];
+    } else if (arg === "--block" && args[i + 1]) {
+      blockId = args[++i];
+    } else if (arg === "--selector" && args[i + 1]) {
+      selector = args[++i];
+    } else if (arg === "--pad" && args[i + 1]) {
+      const parsedPad = Number.parseInt(args[++i], 10);
+      if (Number.isFinite(parsedPad) && parsedPad >= 0) {
+        pad = parsedPad;
+      }
     } else if (arg === "--theme" && args[i + 1]) {
       theme = args[++i];
     } else if (arg === "--scale" && args[i + 1]) {
       scale = Number.parseFloat(args[++i]) || 2;
+      scaleExplicit = true;
     } else if (!arg.startsWith("-") && !projectDir) {
       projectDir = arg;
     }
+  }
+
+  // Default to 3x Retina for zoomed-in block/selector close-up captures unless --scale was passed.
+  if (!scaleExplicit && (blockId || selector)) {
+    scale = 3;
   }
 
   if (!projectDir && process.env.FRAMES_PROJECT_DIR) {
@@ -220,6 +244,9 @@ function parseCliArgs(argv) {
     outputPath: outputPath ? path.resolve(outputPath) : "",
     pageId,
     frameId,
+    blockId,
+    selector,
+    pad,
     theme: theme === "dark" ? "dark" : "light",
     scale,
     spawnTs,
@@ -277,7 +304,7 @@ async function copyFramePngToClipboard(engineUrl, opts) {
     show: false,
     paintWhenInitiallyHidden: true,
     enableLargerThanScreen: true,
-    backgroundColor: theme === "dark" ? "#18181a" : "#ececee",
+    backgroundColor: theme === "dark" ? "#0b0b0d" : "#dcdce1",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -337,72 +364,118 @@ async function copyFramePngToClipboard(engineUrl, opts) {
   }
 }
 
+async function loadHeadlessCapturePage(cli, prestartedEnginePromise) {
+  const projectDir = cli.projectDir ?? process.cwd();
+  const win = new BrowserWindow({
+    width: 1600,
+    height: 1200,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    enableLargerThanScreen: true,
+    backgroundColor: cli.theme === "dark" ? "#0b0b0d" : "#dcdce1",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      offscreen: true,
+    },
+  });
+
+  const pageErrors = [];
+  win.webContents.on("console-message", (event) => {
+    if (event.level === "error") {
+      pageErrors.push(event.message);
+    }
+  });
+
+  win.webContents.setFrameRate(60);
+
+  const engine = prestartedEnginePromise
+    ? await prestartedEnginePromise
+    : await startEngine(projectDir);
+  const params = new URLSearchParams({
+    capture: "1",
+    page: cli.pageId,
+    frame: cli.frameId,
+    theme: cli.theme,
+  });
+  const url = `${engine.ready.url}/?${params.toString()}`;
+  await win.loadURL(url);
+
+  let state = null;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    state = await win.webContents.executeJavaScript(`(async () => {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      const errEl = document.querySelector('.fr-frame-error');
+      if (errEl) {
+        const rawJson = errEl.getAttribute('data-error-json');
+        const kind = errEl.getAttribute('data-error-kind') || 'render-error';
+        let parsed = null;
+        if (rawJson) {
+          try { parsed = JSON.parse(rawJson); } catch {}
+        }
+        return {
+          errorState: {
+            kind,
+            message: errEl.textContent?.trim() || 'Frame render error',
+            details: parsed,
+          },
+        };
+      }
+      const el = document.getElementById('frames-capture-target');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return {
+        targetBox: {
+          x: Math.floor(r.left),
+          y: Math.floor(r.top),
+          width: Math.ceil(r.width),
+          height: Math.ceil(r.height),
+        },
+      };
+    })()`);
+    if (state) break;
+    await sleep(15);
+  }
+
+  return { win, engine, state, pageErrors };
+}
+
+function formatHeadlessErrorPayload(state, pageErrors) {
+  const errState = state.errorState;
+  const details = errState?.details && typeof errState.details === "object"
+    ? errState.details
+    : {};
+  return {
+    ok: false,
+    kind: errState?.kind || "render-error",
+    error: details.message || details.error || errState?.message || "Frame error",
+    ...(details.file ? { file: details.file } : {}),
+    ...(typeof details.line === "number" ? { line: details.line } : {}),
+    ...(typeof details.column === "number" ? { column: details.column } : {}),
+    ...(details.frame ? { frame: details.frame } : {}),
+    ...(Array.isArray(details.availableFrames) ? { availableFrames: details.availableFrames } : {}),
+    ...(pageErrors.length > 0 ? { pageErrors } : {}),
+  };
+}
+
 async function runScreenshotMode(cli, prestartedEnginePromise) {
   if (!cli.outputPath) {
-    process.stderr.write("[frames screenshot] Missing --output <path.png>\n");
+    process.stderr.write(JSON.stringify({ ok: false, error: "Missing --output <path.png>" }) + "\n");
     app.exit(1);
     return;
   }
 
-  const projectDir = cli.projectDir ?? process.cwd();
   let engine = null;
+  let win = null;
   try {
-    const win = new BrowserWindow({
-      width: 1600,
-      height: 1200,
-      show: false,
-      paintWhenInitiallyHidden: true,
-      enableLargerThanScreen: true,
-      backgroundColor: cli.theme === "dark" ? "#18181a" : "#ececee",
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        backgroundThrottling: false,
-        offscreen: true,
-      },
-    });
-
-    const pageErrors = [];
-    win.webContents.on("console-message", (event) => {
-      if (event.level === "error") {
-        pageErrors.push(event.message);
-      }
-    });
-
-    win.webContents.setFrameRate(60);
-
-    engine = prestartedEnginePromise
-      ? await prestartedEnginePromise
-      : await startEngine(projectDir);
-    const params = new URLSearchParams({
-      capture: "1",
-      page: cli.pageId,
-      frame: cli.frameId,
-      theme: cli.theme,
-    });
-    const url = `${engine.ready.url}/?${params.toString()}`;
-    await win.loadURL(url);
-
-    // Wait for `#frames-capture-target` + fonts to settle, and fail fast if FrameErrorBoundary caught an error.
-    let state = null;
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      state = await win.webContents.executeJavaScript(`(async () => {
-        if (document.fonts && document.fonts.ready) {
-          await document.fonts.ready;
-        }
-        const errEl = document.querySelector('.fr-frame-error');
-        if (errEl) {
-          return { renderError: errEl.textContent?.trim() || 'Frame render error' };
-        }
-        const el = document.getElementById('frames-capture-target');
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) return null;
-        return { x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) };
-      })()`);
-      if (state) break;
-      await sleep(15);
-    }
+    const loaded = await loadHeadlessCapturePage(cli, prestartedEnginePromise);
+    win = loaded.win;
+    engine = loaded.engine;
+    const { state, pageErrors } = loaded;
 
     if (!state) {
       throw new Error(
@@ -412,13 +485,9 @@ async function runScreenshotMode(cli, prestartedEnginePromise) {
       );
     }
 
-    if (state.renderError) {
+    if (state.errorState) {
       process.stderr.write(
-        JSON.stringify({
-          ok: false,
-          error: state.renderError,
-          pageErrors,
-        }) + "\n",
+        JSON.stringify(formatHeadlessErrorPayload(state, pageErrors)) + "\n",
       );
       win.destroy();
       await engine.stop();
@@ -426,10 +495,74 @@ async function runScreenshotMode(cli, prestartedEnginePromise) {
       return;
     }
 
-    const box = state;
+    let box = state.targetBox;
+    const fullBox = state.targetBox;
 
-    if (box.x + box.width > 1600 || box.y + box.height > 1200) {
-      win.setContentSize(Math.max(box.x + box.width, 1), Math.max(box.y + box.height, 1));
+    // Optional zoomed-in close-up crop on a specific [data-frame-block] or CSS selector.
+    if (cli.blockId || cli.selector) {
+      const sub = await win.webContents.executeJavaScript(`(() => {
+        const root = document.getElementById('frames-capture-target');
+        if (!root) return { error: 'Missing capture root' };
+        const blockId = ${JSON.stringify(cli.blockId)};
+        const selector = ${JSON.stringify(cli.selector)};
+        const pad = ${JSON.stringify(cli.pad)};
+        const rootRect = root.getBoundingClientRect();
+        const availableBlocks = Array.from(root.querySelectorAll('[data-frame-block]'))
+          .map((n) => n.getAttribute('data-frame-block'))
+          .filter(Boolean);
+        let el = null;
+        try {
+          el = blockId
+            ? root.querySelector('[data-frame-block="' + CSS.escape(blockId) + '"]')
+            : root.querySelector(selector);
+        } catch (err) {
+          return { error: 'Invalid selector: ' + (err instanceof Error ? err.message : String(err)), availableBlocks };
+        }
+        if (!el) {
+          return {
+            error: blockId
+              ? 'Block "' + blockId + '" not found in frame'
+              : 'Selector "' + selector + '" matched no element in frame',
+            availableBlocks,
+          };
+        }
+        const r = el.getBoundingClientRect();
+        const left = Math.max(Math.floor(rootRect.left), Math.floor(r.left - pad));
+        const top = Math.max(Math.floor(rootRect.top), Math.floor(r.top - pad));
+        const right = Math.min(Math.ceil(rootRect.right), Math.ceil(r.right + pad));
+        const bottom = Math.min(Math.ceil(rootRect.bottom), Math.ceil(r.bottom + pad));
+        return {
+          box: {
+            x: left,
+            y: top,
+            width: Math.max(1, right - left),
+            height: Math.max(1, bottom - top),
+          },
+        };
+      })()`);
+
+      if (sub.error) {
+        process.stderr.write(
+          JSON.stringify({
+            ok: false,
+            kind: "target-not-found",
+            error: sub.error,
+            ...(Array.isArray(sub.availableBlocks) ? { availableBlocks: sub.availableBlocks } : {}),
+          }) + "\n",
+        );
+        win.destroy();
+        await engine.stop();
+        app.exit(1);
+        return;
+      }
+      box = sub.box;
+    }
+
+    if (fullBox.x + fullBox.width > 1600 || fullBox.y + fullBox.height > 1200) {
+      win.setContentSize(
+        Math.max(fullBox.x + fullBox.width, 1),
+        Math.max(fullBox.y + fullBox.height, 1),
+      );
       await sleep(160);
     } else {
       await win.webContents.executeJavaScript(
@@ -454,6 +587,8 @@ async function runScreenshotMode(cli, prestartedEnginePromise) {
         width: box.width,
         height: box.height,
         scale: cli.scale,
+        ...(cli.blockId ? { block: cli.blockId } : {}),
+        ...(cli.selector ? { selector: cli.selector } : {}),
       }) + "\n",
     );
 
@@ -461,8 +596,139 @@ async function runScreenshotMode(cli, prestartedEnginePromise) {
     await engine.stop();
     app.exit(0);
   } catch (err) {
+    if (win && !win.isDestroyed()) win.destroy();
     if (engine) await engine.stop();
-    process.stderr.write(`[frames screenshot] ${err.message}\n`);
+    process.stderr.write(
+      JSON.stringify({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      }) + "\n",
+    );
+    app.exit(1);
+  }
+}
+
+async function runInspectMode(cli, prestartedEnginePromise) {
+  let engine = null;
+  let win = null;
+  try {
+    const loaded = await loadHeadlessCapturePage(cli, prestartedEnginePromise);
+    win = loaded.win;
+    engine = loaded.engine;
+    const { state, pageErrors } = loaded;
+
+    if (!state) {
+      throw new Error(
+        pageErrors.length > 0
+          ? `Page failed to render: ${pageErrors.join(" | ")}`
+          : "Could not find #frames-capture-target in canvas",
+      );
+    }
+
+    if (state.errorState) {
+      process.stderr.write(
+        JSON.stringify(formatHeadlessErrorPayload(state, pageErrors)) + "\n",
+      );
+      win.destroy();
+      await engine.stop();
+      app.exit(1);
+      return;
+    }
+
+    const data = await win.webContents.executeJavaScript(`(() => {
+      const root = document.getElementById('frames-capture-target');
+      const surface = root?.querySelector('.fr-frame-surface') || root;
+      const sr = surface.getBoundingClientRect();
+      const round = (n) => Math.round(n * 2) / 2;
+
+      const measure = (el) => {
+        const r = el.getBoundingClientRect();
+        const x = round(r.left - sr.left);
+        const y = round(r.top - sr.top);
+        const width = round(r.width);
+        const height = round(r.height);
+        const right = round(x + width);
+        const bottom = round(y + height);
+        return {
+          x,
+          y,
+          width,
+          height,
+          right,
+          bottom,
+          centerX: round(x + width / 2),
+          centerY: round(y + height / 2),
+          overflowsFrame:
+            x < -0.5 || y < -0.5 || right > sr.width + 0.5 || bottom > sr.height + 0.5,
+        };
+      };
+
+      const blocks = Array.from(surface.querySelectorAll('[data-frame-block]')).map((el) => ({
+        id: el.getAttribute('data-frame-block'),
+        ...measure(el),
+      }));
+
+      const selector = ${JSON.stringify(cli.selector)};
+      let matches = null;
+      let selectorError = null;
+      if (selector) {
+        try {
+          const els = Array.from(surface.querySelectorAll(selector)).slice(0, 60);
+          matches = els.map((el, idx) => {
+            const box = measure(el);
+            const prev = idx > 0 ? measure(els[idx - 1]) : null;
+            const text = (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+            return {
+              index: idx,
+              tag: el.tagName.toLowerCase(),
+              ...(text ? { text } : {}),
+              ...box,
+              ...(prev ? {
+                gapFromPrevY: round(box.y - prev.bottom),
+                stepFromPrevY: round(box.y - prev.y),
+                gapFromPrevX: round(box.x - prev.right),
+              } : {}),
+            };
+          });
+        } catch (err) {
+          selectorError = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      return {
+        size: { width: round(sr.width), height: round(sr.height) },
+        blocks,
+        ...(matches !== null ? { matches } : {}),
+        ...(selectorError ? { selectorError } : {}),
+      };
+    })()`);
+
+    process.stdout.write(
+      JSON.stringify(
+        {
+          ok: !data.selectorError,
+          page: cli.pageId,
+          frame: cli.frameId || undefined,
+          theme: cli.theme,
+          ...data,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+
+    win.destroy();
+    await engine.stop();
+    app.exit(data.selectorError ? 1 : 0);
+  } catch (err) {
+    if (win && !win.isDestroyed()) win.destroy();
+    if (engine) await engine.stop();
+    process.stderr.write(
+      JSON.stringify({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      }) + "\n",
+    );
     app.exit(1);
   }
 }
@@ -516,33 +782,42 @@ async function runSelfTestMode(cli) {
       return outPath;
     }
 
-    // 1. Wait for React + Tailwind + fonts + initial fit.
+    // 1. Wait for React + Tailwind + fonts + initial fit (tolerating Vite dep-optimization reloads).
     let fitCheck = null;
-    for (let i = 0; i < 60; i += 1) {
-      fitCheck = await win.webContents.executeJavaScript(`(async () => {
-        if (document.fonts && document.fonts.ready) {
-          await document.fonts.ready;
-        }
-        const sw = document.querySelector('[data-slot="switch"]');
-        if (!sw || !window.__frames) return null;
-        window.__frames.zoomToFit(false);
-        const grid = document.querySelector('.fr-board-grid');
-        const r = grid.getBoundingClientRect();
-        const insets = window.__frames.getSafeInsets();
-        const usableW = window.innerWidth - insets.leading - insets.trailing;
-        const usableH = window.innerHeight - insets.top - insets.bottom;
-        const targetCx = insets.leading + usableW / 2;
-        const targetCy = insets.top + usableH / 2;
-        const driftX = Math.abs((r.left + r.width / 2) - targetCx);
-        const driftY = Math.abs((r.top + r.height / 2) - targetCy);
-        return {
-          fitZoom: Number(window.__frames.getViewport().zoom.toFixed(3)),
-          driftX: Number(driftX.toFixed(2)),
-          driftY: Number(driftY.toFixed(2)),
-          notClippedBySidebar: r.left >= insets.leading - 1,
-          centered: driftX < 3 && driftY < 3,
-        };
-      })()`);
+    for (let i = 0; i < 80; i += 1) {
+      try {
+        fitCheck = await win.webContents.executeJavaScript(`(async () => {
+          if (document.fonts && document.fonts.ready) {
+            await document.fonts.ready;
+          }
+          if (!window.__frames) return null;
+          let sw = document.querySelector('[data-slot="switch"]');
+          if (!sw) {
+            window.__frames.selectPage('screener-exploration');
+            return null;
+          }
+          window.__frames.zoomToFit(false);
+          const grid = document.querySelector('.fr-board-grid');
+          const r = grid.getBoundingClientRect();
+          const insets = window.__frames.getSafeInsets();
+          const usableW = window.innerWidth - insets.leading - insets.trailing;
+          const usableH = window.innerHeight - insets.top - insets.bottom;
+          const targetCx = insets.leading + usableW / 2;
+          const targetCy = insets.top + usableH / 2;
+          const driftX = Math.abs((r.left + r.width / 2) - targetCx);
+          const driftY = Math.abs((r.top + r.height / 2) - targetCy);
+          return {
+            fitZoom: Number(window.__frames.getViewport().zoom.toFixed(3)),
+            driftX: Number(driftX.toFixed(2)),
+            driftY: Number(driftY.toFixed(2)),
+            notClippedBySidebar: r.left >= insets.leading - 1,
+            centered: driftX < 3 && driftY < 3,
+          };
+        })()`);
+      } catch {
+        // Vite may trigger a one-time dep-optimizer reload on first load of a new package.
+        fitCheck = null;
+      }
       if (fitCheck) break;
       await sleep(100);
     }
@@ -1428,7 +1703,7 @@ async function runDesktopAppMode(cli, prestartedEnginePromise) {
   ipcMain.on("frames:set-theme-tone", (_e, tone) => {
     nativeTheme.themeSource = tone === "dark" ? "dark" : tone === "light" ? "light" : "system";
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(tone === "dark" ? "#18181a" : "#ececee");
+      mainWindow.setBackgroundColor(tone === "dark" ? "#0b0b0d" : "#dcdce1");
     }
   });
 
@@ -1573,7 +1848,7 @@ async function runDesktopAppMode(cli, prestartedEnginePromise) {
     trafficLightPosition: { x: 16, y: 20 },
     vibrancy: "under-window",
     visualEffectState: "active",
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#18181a" : "#ececee",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0b0d" : "#dcdce1",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -1691,7 +1966,12 @@ if (cli.mode === "app" && !cli.newWindow && !process.env.FRAMES_CAPTURE_WINDOW) 
   }
 }
 
-if (cli.mode === "screenshot" || cli.mode === "self-test" || cli.mode === "perf") {
+if (
+  cli.mode === "screenshot" ||
+  cli.mode === "inspect" ||
+  cli.mode === "self-test" ||
+  cli.mode === "perf"
+) {
   app.commandLine.appendSwitch(
     "force-device-scale-factor",
     String(cli.mode === "screenshot" ? cli.scale : 2),
@@ -1701,7 +1981,13 @@ if (cli.mode === "screenshot" || cli.mode === "self-test" || cli.mode === "perf"
 
 // Kick off the Vite engine immediately in parallel with Electron startup!
 let prestartedEnginePromise = null;
-if (!isDuplicateInstance && (cli.mode === "app" || cli.mode === "perf" || cli.mode === "screenshot")) {
+if (
+  !isDuplicateInstance &&
+  (cli.mode === "app" ||
+    cli.mode === "perf" ||
+    cli.mode === "screenshot" ||
+    cli.mode === "inspect")
+) {
   const earlyDir = cli.projectDir || readLastProject();
   if (earlyDir && fs.existsSync(earlyDir) && fs.statSync(earlyDir).isDirectory()) {
     prestartedEnginePromise = startEngine(earlyDir).catch(() => null);
@@ -1713,6 +1999,8 @@ if (!isDuplicateInstance) {
     const appReadyTs = Date.now();
     if (cli.mode === "screenshot") {
       await runScreenshotMode(cli, prestartedEnginePromise);
+    } else if (cli.mode === "inspect") {
+      await runInspectMode(cli, prestartedEnginePromise);
     } else if (cli.mode === "self-test") {
       await runSelfTestMode(cli);
     } else if (cli.mode === "perf") {

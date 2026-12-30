@@ -46,10 +46,40 @@ export function CaptureView({
 }: CaptureViewProps): ReactElement {
   const targetPage =
     pages.find((p) => p.id === pageId) ?? pages[0] ?? null;
+
+  if (targetPage?.compileError) {
+    return (
+      <div
+        className="fr-frame-error"
+        data-error-kind="compile-error"
+        data-error-json={JSON.stringify(targetPage.compileError)}
+      >
+        {targetPage.compileError.message}
+      </div>
+    );
+  }
+
   const list = targetPage ? normalizeFrames(targetPage) : [];
   const targetFrame = frameId
     ? list.find((f) => f.id === frameId) ?? null
     : null;
+
+  if (frameId && !targetFrame) {
+    const payload = {
+      error: `Frame "${frameId}" not found on page "${targetPage?.id ?? pageId}"`,
+      page: targetPage?.id ?? pageId,
+      availableFrames: list.map((f) => f.id),
+    };
+    return (
+      <div
+        className="fr-frame-error"
+        data-error-kind="frame-not-found"
+        data-error-json={JSON.stringify(payload)}
+      >
+        {payload.error}
+      </div>
+    );
+  }
 
   if (targetFrame) {
     const width = targetFrame.width ?? 1280;
@@ -102,7 +132,7 @@ export function CaptureView({
       data-canvas-tone={theme}
       style={{
         padding: 48,
-        backgroundColor: theme === "dark" ? "#18181a" : "#ececee",
+        backgroundColor: theme === "dark" ? "#0b0b0d" : "#dcdce1",
       }}
     >
       <div className="fr-board-grid">

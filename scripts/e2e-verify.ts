@@ -90,15 +90,18 @@ if (listRes.code !== 0) {
 const listJson = JSON.parse(listRes.stdout);
 console.log(`   OK: discovered ${listJson.pages.length} page(s) in ${listJson.projectName}`);
 
+const preferredPage =
+  listJson.pages.find((p: { id: string }) => p.id === "screener-exploration") ??
+  listJson.pages[0];
+
 const shotPath = path.join(outputDir, "agent-screenshot.png");
 const shotRes = await runCmd([
   path.join(repoRoot, "bin", "frames"),
   "screenshot",
   targetProject,
   "--page",
-  listJson.pages[0]?.id ?? "",
-  "--frame",
-  "controls",
+  preferredPage?.id ?? "",
+  ...(preferredPage?.id === "screener-exploration" ? ["--frame", "controls"] : []),
   "--theme",
   "light",
   "--output",
@@ -106,6 +109,10 @@ const shotRes = await runCmd([
 ]);
 if (shotRes.code !== 0) {
   console.error("FAIL: frames screenshot failed:", shotRes.stderr);
+  process.exit(1);
+}
+if (shotRes.stderr.trim()) {
+  console.error("FAIL: frames screenshot printed unexpected stderr noise:", shotRes.stderr);
   process.exit(1);
 }
 console.log("   OK:", shotRes.stdout.trim());

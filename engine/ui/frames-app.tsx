@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
+import { MotionConfig } from "motion/react";
 import type {
   DiscoveredPage,
   FrameDefinition,
@@ -776,7 +777,7 @@ export function FramesApp({
         data-canvas-tone={captureParams.theme}
         style={{
           padding: 48,
-          backgroundColor: captureParams.theme === "dark" ? "#18181a" : "#ececee",
+          backgroundColor: captureParams.theme === "dark" ? "#0b0b0d" : "#dcdce1",
         }}
       >
         <div className="fr-board-grid">
@@ -840,6 +841,7 @@ export function FramesApp({
                     showAppearanceBadge={themeMode === "both"}
                     Providers={Providers}
                     activities={getFrameActivities(frame.id)}
+                    interactive={interactive}
                     notes={
                       mode === "light" || themeMode === "dark"
                         ? getFrameNotes(frame.id)
@@ -867,23 +869,25 @@ export function FramesApp({
         className="fr-canvas-backdrop"
         data-canvas-tone={canvasTone}
       >
-        {activePage && activeFrames.length > 0 ? (
-          <InfiniteStage
-            interactive={interactive}
-            noteMode={noteMode}
-            stageHandleRef={stageHandleRef}
-            onZoomPercentChange={zoomStore.set}
-            onFrameNoteClick={addNoteAtHit}
-            onFrameContextMenu={handleFrameContextMenu}
-          >
-            {themeMode === "light" || themeMode === "both"
-              ? renderThemeSection("light")
-              : null}
+        {activePage && !activePage.compileError && activeFrames.length > 0 ? (
+          <MotionConfig reducedMotion={interactive ? "user" : "always"}>
+            <InfiniteStage
+              interactive={interactive}
+              noteMode={noteMode}
+              stageHandleRef={stageHandleRef}
+              onZoomPercentChange={zoomStore.set}
+              onFrameNoteClick={addNoteAtHit}
+              onFrameContextMenu={handleFrameContextMenu}
+            >
+              {themeMode === "light" || themeMode === "both"
+                ? renderThemeSection("light")
+                : null}
 
-            {themeMode === "dark" || themeMode === "both"
-              ? renderThemeSection("dark")
-              : null}
-          </InfiniteStage>
+              {themeMode === "dark" || themeMode === "both"
+                ? renderThemeSection("dark")
+                : null}
+            </InfiniteStage>
+          </MotionConfig>
         ) : (
           <div className="fr-empty-canvas" />
         )}
@@ -972,7 +976,53 @@ export function FramesApp({
         <FeedbackToast message={toastMessage} backdropRef={backdropRef} />
       ) : null}
 
-      {!activePage || activeFrames.length === 0 ? (
+      {activePage?.compileError ? (
+        <div className="fr-empty">
+          <GlassSurface
+            width={620}
+            height="auto"
+            borderRadius={22}
+            tint="auto"
+            tintOpacity={0.78}
+            frost={12}
+            refraction={1}
+            depth={20}
+            shine={1}
+            shadow={0.65}
+            interactive={false}
+            intro={false}
+            backdrop={backdropRef}
+            className="fr-empty-glass"
+          >
+            <div className="fr-compile-error-card">
+              <div className="fr-compile-error-head">
+                <span className="fr-compile-error-pill">Compile Error</span>
+                <code className="fr-compile-error-file">
+                  {activePage.compileError.file}
+                  {activePage.compileError.line
+                    ? `:${activePage.compileError.line}${
+                        activePage.compileError.column
+                          ? `:${activePage.compileError.column}`
+                          : ""
+                      }`
+                    : ""}
+                </code>
+              </div>
+              <p className="fr-compile-error-msg">
+                {activePage.compileError.message}
+              </p>
+              {activePage.compileError.frame ? (
+                <pre className="fr-compile-error-frame">
+                  {activePage.compileError.frame}
+                </pre>
+              ) : null}
+              <p className="fr-compile-error-hint">
+                Save a fix to recover automatically — other pages remain available in the switcher.
+              </p>
+            </div>
+          </GlassSurface>
+        </div>
+      ) : !activePage || activeFrames.length === 0 ? (
         <div className="fr-empty">
           <GlassSurface
             width={520}
