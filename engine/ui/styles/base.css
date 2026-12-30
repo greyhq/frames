@@ -1,0 +1,174 @@
+/* Frames canvas base tokens, viewport, stage, and board grid layout */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #dcdce1;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[data-canvas-tone="dark"],
+html[data-canvas-tone="dark"] body {
+  background-color: #0b0b0d;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-canvas-tone="light"]),
+  html:not([data-canvas-tone="light"]) body {
+    background-color: #0b0b0d;
+  }
+}
+
+.fr-shell {
+  --fr-bg: #dcdce1;
+  --fr-card-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.085),
+    0 14px 36px rgba(0, 0, 0, 0.085);
+  --fr-label-fg: #52525b;
+  --fr-label-muted: #8a8a93;
+  --fr-chrome-bg: rgba(252, 252, 253, 0.84);
+  --fr-chrome-border: rgba(0, 0, 0, 0.08);
+  --fr-chrome-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 8px 24px rgba(0, 0, 0, 0.07);
+  --fr-chrome-fg: #141416;
+  --fr-chrome-muted: #66666e;
+  --fr-edit-accent: #007aff;
+  --fr-edit-glow: rgba(0, 122, 255, 0.22);
+  --fr-edit-fill: rgba(0, 122, 255, 0.06);
+  --fr-updated-accent: #22c55e;
+  --fr-updated-glow: rgba(34, 197, 94, 0.2);
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--fr-bg);
+  color: var(--fr-chrome-fg);
+  color-scheme: light;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable",
+    "Inter", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fr-shell[data-canvas-tone="dark"] {
+  --fr-bg: #0b0b0d;
+  color-scheme: dark;
+  --fr-card-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 18px 48px rgba(0, 0, 0, 0.58);
+  --fr-label-fg: #c2c2cb;
+  --fr-label-muted: #787882;
+  --fr-chrome-bg: rgba(28, 28, 31, 0.84);
+  --fr-chrome-border: rgba(255, 255, 255, 0.11);
+  --fr-chrome-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 12px 32px rgba(0, 0, 0, 0.4);
+  --fr-chrome-fg: #f4f4f6;
+  --fr-chrome-muted: #9898a2;
+  --fr-edit-accent: #3898ff;
+  --fr-edit-glow: rgba(56, 152, 255, 0.28);
+  --fr-edit-fill: rgba(56, 152, 255, 0.1);
+}
+
+.fr-canvas-backdrop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--fr-bg);
+}
+
+.fr-empty-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.fr-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.fr-viewport[data-panning="true"] {
+  cursor: grabbing;
+}
+
+.fr-viewport[data-interactive="true"] {
+  cursor: default;
+}
+
+.fr-viewport[data-note-mode="true"] {
+  cursor: crosshair;
+}
+
+/* Pure 2D transform container — intentionally NO `will-change: transform` so
+   vector text re-rasterizes cleanly at any zoom level. */
+.fr-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.fr-board-grid {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 96px;
+}
+
+.fr-board-theme-section {
+  display: flex;
+  flex-direction: column;
+  gap: 84px;
+}
+
+.fr-board-group {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.fr-board-group-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.fr-board-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fr-label-fg, #52525b);
+}
+
+.fr-capture-root[data-canvas-tone="dark"] .fr-board-group-title {
+  color: #a1a1aa;
+}
+
+.fr-board-group-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+}
+
+.fr-board-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 72px;
+}
+
+.fr-capture-root {
+  display: inline-block;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}

@@ -1,0 +1,217 @@
+/* Floating Liquid Glass top toolbar, segmented controls, and icon buttons */
+
+.fr-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 54px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 0 16px;
+  color: var(--fr-chrome-fg);
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
+.fr-topbar[data-mac-desktop="true"] {
+  padding-left: 84px;
+}
+
+.fr-topbar-left,
+.fr-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fr-topbar-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.fr-topbar-right {
+  position: relative;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-toolbar-glass-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-title-menu-wrap,
+.fr-zoom-trigger-wrap {
+  position: relative;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-pill-shell,
+.fr-glass-circle-shell,
+.fr-popover-glass {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.fr-pill-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+  -webkit-app-region: no-drag;
+}
+
+.fr-title-sizer {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  visibility: hidden;
+  pointer-events: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+
+.fr-title-trigger-content {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+}
+
+.fr-zoom-trigger-content {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fr-title-main {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: inherit;
+  letter-spacing: -0.012em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fr-title-chevron {
+  color: inherit;
+  opacity: 0.56;
+  flex-shrink: 0;
+}
+
+.fr-segmented {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  width: 100%;
+  height: 34px;
+  padding: 3px;
+}
+
+.fr-seg-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.58;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 140ms ease;
+}
+
+.fr-seg-btn:hover {
+  opacity: 0.88;
+}
+
+.fr-seg-btn[data-active="true"] {
+  opacity: 1;
+}
+
+.fr-segmented--lens {
+  pointer-events: none;
+}
+
+.fr-seg-lens-item {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  opacity: 1;
+}
+
+.fr-circle-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.fr-glass-circle-shell--active .fr-circle-btn {
+  color: #ffffff;
+}
+
+.fr-zoom-btn {
+  padding: 0 11px 0 12px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fr-update-pill {
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fr-edit-accent);
+}
+
+.fr-update-pill:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.fr-zoom-num {
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+}

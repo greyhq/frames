@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { FrameDefinition } from "../ui/types.ts";
-import { layoutFrameRows } from "../ui/layout.ts";
+import { layoutFrameRows } from "../ui/canvas/layout.ts";
 
 function makeFrame(
   id: string,

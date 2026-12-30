@@ -1,43 +1,14 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentType, ErrorInfo, ReactElement, ReactNode } from "react";
-import type { FrameDefinition, LiveActivityEntry } from "./types.ts";
-import type { ReviewNote } from "./feedback.ts";
-import { hitTestFrameAt } from "./infinite-stage.tsx";
-import type { FrameHitTarget } from "./infinite-stage.tsx";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
+import type { FrameDefinition, LiveActivityEntry } from "../types.ts";
+import type { ReviewNote } from "../feedback/feedback.ts";
+import type { FrameHitTarget } from "./stage-camera.ts";
+import { FrameErrorBoundary, measureRelativeRect } from "./frame-error-boundary.tsx";
+import { NotePinsLayer } from "./note-pins.tsx";
 import { validateBlockIds } from "./validate.ts";
 import type { NamingIssue } from "./validate.ts";
 
-interface ErrorBoundaryState {
-  error: Error | null;
-}
-
-export class FrameErrorBoundary extends Component<
-  { children: ReactNode },
-  ErrorBoundaryState
-> {
-  state: ErrorBoundaryState = { error: null };
-
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { error };
-  }
-
-  componentDidCatch(_error: Error, _info: ErrorInfo): void {
-    // Rendered inline inside the frame surface.
-  }
-
-  render(): ReactNode {
-    if (this.state.error) {
-      return (
-        <div className="fr-frame-error">
-          <strong>Frame render error</strong>
-          {"\n\n"}
-          {this.state.error.message}
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
+export { FrameErrorBoundary };
 
 interface HighlightedBlockRect {
   key: string;
@@ -54,38 +25,16 @@ interface FrameCardProps {
   appearance: "light" | "dark";
   rootClassName: string;
   showAppearanceBadge: boolean;
-  /** Optional shared `.frames/_providers.tsx` wrapper. */
   Providers?: ComponentType<{ children: ReactNode }> | null;
-  /** Active live-editing entries targeting this frame or blocks inside it. */
   activities?: LiveActivityEntry[];
-  /** Local review notes pinned to this frame. */
   notes?: Array<{ note: ReviewNote; number: number }>;
   activeNoteId?: string | null;
-  /** Optional page/frame-level naming convention warnings (non-blocking on canvas). */
   namingIssues?: NamingIssue[];
   onOpenNote?: (note: ReviewNote, clientX: number, clientY: number) => void;
   onMoveNote?: (noteId: string, hit: FrameHitTarget) => void;
 }
 
 const AUTO_DIFF_TTL_MS = 3200;
-
-function measureRelativeRect(
-  el: HTMLElement,
-  container: HTMLElement,
-): { left: number; top: number; width: number; height: number } {
-  const er = el.getBoundingClientRect();
-  const cr = container.getBoundingClientRect();
-  const scaleX = container.offsetWidth > 0 ? cr.width / container.offsetWidth : 1;
-  const scaleY =
-    container.offsetHeight > 0 ? cr.height / container.offsetHeight : 1;
-  const pad = 4;
-  return {
-    left: (er.left - cr.left) / scaleX - pad,
-    top: (er.top - cr.top) / scaleY - pad,
-    width: er.width / scaleX + pad * 2,
-    height: er.height / scaleY + pad * 2,
-  };
-}
 
 export function FrameCard({
   frame,
@@ -100,7 +49,6 @@ export function FrameCard({
   onOpenNote,
   onMoveNote,
 }: FrameCardProps): ReactElement {
-  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const prevRenderRef = useRef<FrameDefinition["render"]>(frame.render);
   const prevFrameSigRef = useRef<string | null>(null);
@@ -122,22 +70,15 @@ export function FrameCard({
     .filter(Boolean)
     .join(" ");
 
-  // Auto-detect live HMR edits to this frame and any `[data-frame-block]` inside it.
-  // Only compare when `frame.render` actually changed (HMR module swap), so initial
-  // mount hydration (e.g. Base UI Tabs indicator) never false-triggers "Updated".
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface) {
-      return;
-    }
+    if (!surface) return;
 
     const renderChanged = frame.render !== prevRenderRef.current;
     prevRenderRef.current = frame.render;
 
     const currentSig = surface.innerHTML;
-    const blockEls = Array.from(
-      surface.querySelectorAll<HTMLElement>("[data-frame-block]"),
-    );
+    const blockEls = Array.from(surface.querySelectorAll<HTMLElement>("[data-frame-block]"));
     const nextBlockSigs = new Map<string, string>();
     const changedBlocks: string[] = [];
     const rawBlockIds: string[] = [];
@@ -145,9 +86,7 @@ export function FrameCard({
     for (const el of blockEls) {
       const id = el.getAttribute("data-frame-block") ?? "";
       rawBlockIds.push(id);
-      if (!id) {
-        continue;
-      }
+      if (!id) continue;
       const sig = el.innerHTML;
       nextBlockSigs.set(id, sig);
       const prev = prevBlockSigsRef.current.get(id);
@@ -187,7 +126,6 @@ export function FrameCard({
     };
   }, []);
 
-  // Derive frame-level status & badge label (explicit live activity takes precedence over auto-diff).
   const frameActivity =
     activities.find((a) => a.status === "editing") ??
     activities.find((a) => a.status === "updated") ??
@@ -207,7 +145,6 @@ export function FrameCard({
         ? "Updated"
         : null;
 
-  // Measure overlay rects for active block indicators + auto-changed blocks.
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) {
@@ -215,18 +152,18 @@ export function FrameCard({
       return;
     }
 
-    const targets = new Map<
-      string,
-      { label: string; status: "editing" | "updated" }
-    >();
-
+    const targets = new Map<string, { label: string; status: "editing" | "updated" }>();
     for (const blockId of autoChangedBlockIds) {
       targets.set(blockId, { label: `Editing · ${blockId}`, status: "editing" });
     }
     for (const act of activities) {
       if (act.blockId) {
         targets.set(act.blockId, {
-          label: act.label || (act.status === "editing" ? `Editing · ${act.blockId}` : `Updated · ${act.blockId}`),
+          label:
+            act.label ||
+            (act.status === "editing"
+              ? `Editing · ${act.blockId}`
+              : `Updated · ${act.blockId}`),
           status: act.status,
         });
       }
@@ -242,15 +179,12 @@ export function FrameCard({
       const el = surface.querySelector<HTMLElement>(
         `[data-frame-block="${CSS.escape(blockId)}"]`,
       );
-      if (!el) {
-        continue;
-      }
-      const box = measureRelativeRect(el, surface);
+      if (!el) continue;
       rects.push({
         key: `${blockId}-${meta.status}`,
         label: meta.label,
         status: meta.status,
-        ...box,
+        ...measureRelativeRect(el, surface),
       });
     }
     setBlockRects(rects);
@@ -262,9 +196,7 @@ export function FrameCard({
       : [];
   const namingTooltip = allNamingIssues
     .map((issue) =>
-      issue.suggestion
-        ? `${issue.message} → ${issue.suggestion}`
-        : issue.message,
+      issue.suggestion ? `${issue.message} → ${issue.suggestion}` : issue.message,
     )
     .join("\n");
 
@@ -329,75 +261,12 @@ export function FrameCard({
           </div>
         ) : null}
 
-        {notes.length > 0 ? (
-          <div className="fr-note-pin-layer">
-            {notes.map(({ note, number }) => (
-              <button
-                key={note.id}
-                type="button"
-                className="fr-note-pin"
-                data-active={activeNoteId === note.id ? "true" : "false"}
-                data-dragging={draggingNoteId === note.id ? "true" : "false"}
-                style={{ left: `${note.x}px`, top: `${note.y}px` }}
-                title={note.text ? `${note.text} (drag to move)` : "Edit note (drag to move)"}
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return;
-                  event.stopPropagation();
-                  const btn = event.currentTarget;
-                  const pointerId = event.pointerId;
-                  const startX = event.clientX;
-                  const startY = event.clientY;
-                  let moved = false;
-                  try {
-                    btn.setPointerCapture(pointerId);
-                  } catch {
-                    // synthetic or released pointer
-                  }
-
-                  const handleMove = (ev: PointerEvent) => {
-                    if (ev.pointerId !== pointerId) return;
-                    if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) {
-                      return;
-                    }
-                    if (!moved) {
-                      moved = true;
-                      setDraggingNoteId(note.id);
-                    }
-                    const hit = hitTestFrameAt(ev.clientX, ev.clientY);
-                    if (hit) {
-                      onMoveNote?.(note.id, hit);
-                    }
-                  };
-
-                  const handleEnd = (ev: PointerEvent) => {
-                    if (ev.pointerId !== pointerId) return;
-                    window.removeEventListener("pointermove", handleMove);
-                    window.removeEventListener("pointerup", handleEnd);
-                    window.removeEventListener("pointercancel", handleEnd);
-                    try {
-                      if (btn.hasPointerCapture(pointerId)) {
-                        btn.releasePointerCapture(pointerId);
-                      }
-                    } catch {
-                      // ignore
-                    }
-                    setDraggingNoteId(null);
-                    if (!moved) {
-                      const r = btn.getBoundingClientRect();
-                      onOpenNote?.(note, r.right, r.top + r.height / 2);
-                    }
-                  };
-
-                  window.addEventListener("pointermove", handleMove);
-                  window.addEventListener("pointerup", handleEnd);
-                  window.addEventListener("pointercancel", handleEnd);
-                }}
-              >
-                {number}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <NotePinsLayer
+          notes={notes}
+          activeNoteId={activeNoteId}
+          onOpenNote={onOpenNote}
+          onMoveNote={onMoveNote}
+        />
 
         {editStatus ? (
           <div

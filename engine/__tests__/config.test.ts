@@ -8,7 +8,7 @@ import {
   ensureGitExcluded,
   findProvidersFile,
   resolveFramesConfig,
-} from "../config.ts";
+} from "../server/config.ts";
 import {
   getFramesContext,
   initFramesProject,

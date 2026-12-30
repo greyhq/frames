@@ -1,15 +1,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import type { DiscoveredPage, FrameDefinition, ProjectInfo } from "./types.ts";
-import { FrameCard, FrameErrorBoundary } from "./frame-card.tsx";
-import { layoutFrameRows } from "./layout.ts";
+import type { DiscoveredPage, FrameDefinition, ProjectInfo } from "../types.ts";
+import { FrameCard, FrameErrorBoundary } from "../canvas/frame-card.tsx";
+import { layoutFrameRows } from "../canvas/layout.ts";
 import {
   formatNamingSummary,
   validateBlockIds,
   validateFrameDefinitions,
   validatePageId,
-} from "./validate.ts";
-import type { NamingIssue } from "./validate.ts";
+} from "../canvas/validate.ts";
+import type { NamingIssue } from "../canvas/validate.ts";
 
 interface CaptureViewProps {
   project: ProjectInfo;

@@ -1,9 +1,9 @@
 import "virtual:frames-project.css";
-import "./canvas.css";
+import "./styles/index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import * as manifest from "virtual:frames-manifest";
-import { CaptureView } from "./capture-view.tsx";
+import { CaptureView } from "./app/capture-view.tsx";
 
 const rootEl = document.getElementById("frames-root");
 if (rootEl) {

@@ -29,8 +29,9 @@ APP_BIN_DIR="$APP_DIR/Contents/Resources/bin"
 rm -rf "$APP_DIR/Contents/Resources/default_app.asar" "$APP_RES"
 mkdir -p "$APP_RES" "$APP_BIN_DIR"
 cp "$DESKTOP_DIR/main.mjs" "$APP_RES/main.mjs"
-cp "$DESKTOP_DIR/updater.mjs" "$APP_RES/updater.mjs"
 cp "$DESKTOP_DIR/preload.cjs" "$APP_RES/preload.cjs"
+cp -R "$DESKTOP_DIR/lib" "$APP_RES/lib"
+cp -R "$DESKTOP_DIR/modes" "$APP_RES/modes"
 
 # Compile in-process Vite runtime & CLI entry to plain ESM (runs on Electron's bundled Node 24 — zero Bun required at runtime!)
 bun build "$REPO_ROOT/engine/runtime.ts" \

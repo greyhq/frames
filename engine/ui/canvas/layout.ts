@@ -1,4 +1,4 @@
-import type { FrameDefinition } from "./types.ts";
+import type { FrameDefinition } from "../types.ts";
 
 export const FRAME_GAP_PX = 72;
 export const DEFAULT_FRAME_WIDTH = 1280;

@@ -1,0 +1,219 @@
+/* Liquid Glass Morphing Select & Menu */
+
+.fr-glass-select-slot {
+  position: relative;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.fr-glass-select {
+  position: absolute;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fr-glass-select--left {
+  left: 0;
+}
+
+.fr-glass-select--right {
+  right: 0;
+}
+
+.fr-glass-select-piece {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-select-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+.fr-glass-select-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.fr-glass-select-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.fr-glass-select-list {
+  position: absolute;
+  top: 0;
+  left: 0;
+  outline: none;
+  transform-origin: 0 0;
+  box-sizing: border-box;
+}
+
+.fr-glass-select-light {
+  position: absolute;
+  top: 0;
+  left: 7px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.085);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms linear;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-light {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.fr-glass-select-light[data-on="true"] {
+  opacity: 1;
+}
+
+.fr-glass-select-section {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 17px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.54;
+  letter-spacing: 0.015em;
+  pointer-events: none;
+}
+
+.fr-glass-select-sep {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.1;
+  pointer-events: none;
+}
+
+.fr-glass-select-row {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 10px;
+  border-radius: 11px;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fr-glass-select-row[data-active="true"] {
+  background: rgba(0, 122, 255, 0.14);
+  color: #0066d6;
+  font-weight: 600;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-row[data-active="true"] {
+  background: rgba(56, 152, 255, 0.22);
+  color: #6ab4ff;
+}
+
+.fr-glass-select-row[data-editing="true"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(59, 130, 246, 0.36),
+    inset 0 0 14px rgba(59, 130, 246, 0.14);
+  animation: fr-inner-glow-breath 2.6s ease-in-out infinite;
+}
+
+.fr-shell[data-canvas-tone="dark"] .fr-glass-select-row[data-editing="true"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(96, 165, 250, 0.44),
+    inset 0 0 16px rgba(96, 165, 250, 0.18);
+}
+
+.fr-glass-select-row kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.56;
+  flex-shrink: 0;
+}
+
+.fr-glass-select-check {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fr-popover-empty {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 17px;
+  font-size: 12px;
+  opacity: 0.62;
+}
+
+.fr-popover-page-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fr-popover-page-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 196px;
+}
+
+.fr-popover-page-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fr-popover-editing-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--fr-edit-accent);
+  opacity: 0.9;
+}

@@ -4,7 +4,7 @@ import {
   compareVersions,
   parseSha256Sums,
   selectReleaseAsset,
-} from "../updater.mjs";
+} from "../lib/updater.mjs";
 
 describe("desktop updater", () => {
   test("compareVersions compares semver cleanly", () => {

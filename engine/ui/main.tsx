@@ -1,11 +1,11 @@
 import "virtual:frames-project.css";
-import "./canvas.css";
+import "./styles/index.css";
 import { StrictMode } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import * as manifest from "virtual:frames-manifest";
 import type { DiscoveredPage, ProjectInfo } from "./types.ts";
-import { FramesApp } from "./frames-app.tsx";
+import { FramesApp } from "./app/frames-app.tsx";
 
 interface ManifestPageSpec {
   id: string;

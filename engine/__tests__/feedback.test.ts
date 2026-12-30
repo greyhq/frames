@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import {
   formatFeedbackForAgent,
   formatFrameReference,
-} from "../ui/feedback.ts";
+} from "../ui/feedback/feedback.ts";
 
 describe("feedback formatting", () => {
   test("formatFrameReference formats file, frame, block, and title cleanly", () => {

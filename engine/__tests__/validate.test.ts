@@ -7,7 +7,7 @@ import {
   validateBlockIds,
   validateFrameDefinitions,
   validatePageId,
-} from "../ui/validate.ts";
+} from "../ui/canvas/validate.ts";
 
 describe("frames naming validation", () => {
   test("isKebabCase and toKebabCase validate and suggest clean replacements", () => {
