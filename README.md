@@ -14,6 +14,10 @@ An internal tool we built at Grey for exploring UI locally with a repo’s real 
 
 You or your coding agent drop `.tsx` files into a gitignored `.frames/` folder inside a repo, import your actual components, and review variations side by side on a macOS canvas. Built for fast solo and agent-driven iteration, not multiplayer design files.
 
+<p align="center">
+  <img src="assets/screenshot-light.png" alt="Frames canvas showing Billing & Usage React/Tailwind explorations in light mode" />
+</p>
+
 ## Install (macOS)
 
 ```bash
@@ -67,6 +71,10 @@ export const frames = [
 - **Agent screenshots:** `frames screenshot <repo> --page <id> --frame <id> -o /tmp/frame.png` captures a 2x Retina PNG and fails fast with a JSON error if the frame throws.
 - **Quick feedback for your agent:** Right-click any frame/block to copy its reference, copy a 2× PNG, or drop numbered review notes (`N`), then click **Copy feedback** to paste structured notes straight into chat.
 - **Live edit highlights:** File changes hot-reload automatically and highlight the changed frame, `[data-frame-block]`, and page switcher row. For pre-save highlights, wire `frames hook pre` and `frames hook post` into your agent’s `PreToolUse` / `PostToolUse` hooks.
+
+<p align="center">
+  <img src="assets/screenshot-dark.png" alt="Frames canvas in dark mode with pinned review notes and Copy feedback button" />
+</p>
 
 ## Shortcuts
 
