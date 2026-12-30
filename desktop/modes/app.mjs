@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { createWarmCaptureService } from "../lib/capture-service.mjs";
 import { parseCliArgs } from "../lib/cli-args.mjs";
 import { copyFramePngToClipboard } from "../lib/clipboard-capture.mjs";
 import { sleep, startEngine } from "../lib/engine-bridge.mjs";
@@ -17,6 +18,7 @@ import { createAppUpdater } from "./app-updates.mjs";
 
 export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpen) {
   let activeEngine = null;
+  let activeCaptureService = null;
   let activeProjectRoot = null;
   let activeFramesDir = null;
   let mainWindow = null;
@@ -38,6 +40,10 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
   };
 
   const stopActiveEngine = async () => {
+    if (activeCaptureService) {
+      await activeCaptureService.close();
+      activeCaptureService = null;
+    }
     if (activeEngine) {
       await activeEngine.stop();
       activeEngine = null;
@@ -53,6 +59,10 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
   });
 
   async function attachStartedEngine(started) {
+    if (activeCaptureService) {
+      await activeCaptureService.close();
+      activeCaptureService = null;
+    }
     if (activeEngine && activeEngine !== started) {
       await activeEngine.stop();
     }
@@ -60,6 +70,10 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
     activeProjectRoot = started.ready.projectRoot;
     activeFramesDir = started.ready.framesDir;
     writeLastProject(activeProjectRoot);
+    activeCaptureService = createWarmCaptureService({
+      engineUrl: started.ready.url,
+      projectRoot: activeProjectRoot,
+    });
 
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(started.ready.url);
@@ -111,7 +125,9 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
     return { ok: false };
   });
   ipcMain.handle("frames:copy-frame-png", (_e, opts) =>
-    copyFramePngToClipboard(activeEngine?.ready?.url, opts),
+    activeCaptureService
+      ? activeCaptureService.copyFramePng(opts)
+      : copyFramePngToClipboard(activeEngine?.ready?.url, opts),
   );
   ipcMain.handle("frames:reveal-frames-folder", () => {
     const target = activeFramesDir || activeProjectRoot;

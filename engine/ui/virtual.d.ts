@@ -6,16 +6,18 @@ declare module "virtual:frames-manifest" {
     PageCompileError,
     ProjectInfo,
   } from "./types.ts";
-  export const project: ProjectInfo;
-  export const pages: DiscoveredPage[];
-  export const pageSpecs: Array<{
+  export interface VirtualPageSpec {
     id: string;
     relPath: string;
     folder: string;
     fallbackTitle: string;
+    staticTitle: string | null;
+    staticFrameCount: number;
     mtimeMs: number;
     importUrl: string;
-  }>;
+  }
+  export const project: ProjectInfo;
+  export const pageSpecs: VirtualPageSpec[];
   export const providersSpec: {
     relPath: string;
     importUrl: string;
@@ -29,6 +31,7 @@ declare module "virtual:frames-manifest" {
     module: FramesPageModule;
     compileError: PageCompileError | null;
   }>;
+  export function loadPageSpec(spec: VirtualPageSpec): Promise<DiscoveredPage>;
 }
 
 declare module "virtual:frames-project.css" {}

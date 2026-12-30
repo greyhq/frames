@@ -7,9 +7,11 @@ import type { LiveActivityEntry } from "../ui/types.ts";
 import {
   buildManifestSpecs,
   generateManifestModule,
-  stripAnsi,
-  toViteFsPath,
 } from "./manifest-builder.ts";
+import {
+  handleCompileErrorRoute,
+  handleSyncManifestRoute,
+} from "./plugin-routes.ts";
 import {
   compileProjectCss,
   computeProjectCssCacheKey,
@@ -22,9 +24,7 @@ const VIRTUAL_PROJECT_CSS_ID = "virtual:frames-project.css";
 const ACTIVITY_FILENAME = ".activity.json";
 
 function readActivityFile(activityPath: string): LiveActivityEntry[] {
-  if (!fs.existsSync(activityPath)) {
-    return [];
-  }
+  if (!fs.existsSync(activityPath)) return [];
   try {
     const raw = JSON.parse(fs.readFileSync(activityPath, "utf8")) as unknown;
     const list = Array.isArray(raw) ? raw : [];
@@ -52,15 +52,15 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
   const httpTimings: Array<{ url: string; ms: number; status: number }> = [];
   let lastCssCacheKey = "";
   const fileRevisions = new Map<string, number>();
+  const knownFileSigs = new Map<string, string>();
   let helperRevision = 0;
   let pendingUpdateTimer: ReturnType<typeof setTimeout> | null = null;
   const framesDirPrefix = config.framesDir.endsWith(path.sep)
     ? config.framesDir
     : config.framesDir + path.sep;
 
-  function isInsideFramesDir(absPath: string): boolean {
-    return absPath === config.framesDir || absPath.startsWith(framesDirPrefix);
-  }
+  const isInsideFramesDir = (absPath: string) =>
+    absPath === config.framesDir || absPath.startsWith(framesDirPrefix);
 
   function isPageFile(absPath: string): string | null {
     if (!isInsideFramesDir(absPath) || !/\.(tsx|jsx)$/.test(absPath)) return null;
@@ -129,7 +129,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
     const manifestMod = server.moduleGraph.getModuleById(RESOLVED_MANIFEST_ID);
     if (manifestMod) server.moduleGraph.invalidateModule(manifestMod);
 
-    const specs = buildManifestSpecs(config, fileRevisions, helperRevision);
+    const specs = buildManifestSpecs(config, fileRevisions, helperRevision, knownFileSigs);
     server.ws.send({ type: "custom", event: "frames:pages-update", data: specs });
   }
 
@@ -138,7 +138,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
     pendingUpdateTimer = setTimeout(() => {
       pendingUpdateTimer = null;
       void flushLiveUpdate();
-    }, 25);
+    }, 5);
   }
 
   return {
@@ -179,33 +179,20 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
         res.end(JSON.stringify({ entries: getMergedActivities() }));
       });
 
-      devServer.middlewares.use("/__frames/compile-error", async (req, res) => {
-        res.setHeader("Content-Type", "application/json");
-        const relFile = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("file") ?? "";
-        try {
-          const absFile = path.resolve(config.framesDir, relFile);
-          if (!absFile.startsWith(framesDirPrefix) || !fs.existsSync(absFile)) {
-            res.statusCode = 404;
-            res.end(JSON.stringify({ file: `.frames/${relFile}`, message: "File not found" }));
-            return;
-          }
-          const existingMod = devServer.moduleGraph.getModuleById(absFile);
-          if (existingMod) devServer.moduleGraph.invalidateModule(existingMod);
-          await devServer.transformRequest(toViteFsPath(absFile));
-          res.end(JSON.stringify({ ok: true }));
-        } catch (err) {
-          const e = err as { message?: string; frame?: string; plugin?: string; loc?: { line?: number; column?: number } };
-          res.end(
-            JSON.stringify({
-              file: `.frames/${relFile}`,
-              message: stripAnsi(e.message || String(err)),
-              ...(typeof e.loc?.line === "number" ? { line: e.loc.line } : {}),
-              ...(typeof e.loc?.column === "number" ? { column: e.loc.column } : {}),
-              ...(typeof e.frame === "string" && e.frame.trim() ? { frame: stripAnsi(e.frame) } : {}),
-              ...(typeof e.plugin === "string" ? { plugin: e.plugin } : {}),
-            }),
-          );
-        }
+      devServer.middlewares.use("/__frames/compile-error", (req, res) => {
+        void handleCompileErrorRoute(req, res, devServer, config, framesDirPrefix);
+      });
+
+      devServer.middlewares.use("/__frames/sync-manifest", (_req, res) => {
+        void handleSyncManifestRoute(res, devServer, config, resolvedProjectCssId, {
+          lastCssCacheKey,
+          fileRevisions,
+          knownFileSigs,
+          helperRevision,
+          onCssStats: perfEnabled ? (stats) => cssCompiles.push(stats) : undefined,
+        }).then((nextKey) => {
+          lastCssCacheKey = nextKey;
+        });
       });
 
       if (perfEnabled) {
@@ -280,7 +267,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
     async load(id) {
       if (id === RESOLVED_MANIFEST_ID) {
-        return generateManifestModule(config, fileRevisions, helperRevision);
+        return generateManifestModule(config, fileRevisions, helperRevision, knownFileSigs);
       }
       if (id === resolvedProjectCssId) {
         lastCssCacheKey = computeProjectCssCacheKey(config);

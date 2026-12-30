@@ -38,8 +38,16 @@ export function generateProjectCss(config: ResolvedFramesConfig): string {
   return lines.join("\n") + "\n";
 }
 
+const tokenDigestCache = new Map<string, { sig: string; digest: string }>();
+
 function extractTailwindTokenDigest(filePath: string): string {
   try {
+    const stat = fs.statSync(filePath);
+    const sig = `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+    const cached = tokenDigestCache.get(filePath);
+    if (cached && cached.sig === sig) {
+      return cached.digest;
+    }
     const content = fs.readFileSync(filePath, "utf8");
     const tokens = new Set<string>();
     const stringRe = /(["'`])(?:\\.|(?!\1)[^\\])*\1/g;
@@ -52,8 +60,11 @@ function extractTailwindTokenDigest(filePath: string): string {
       }
     }
     const sorted = Array.from(tokens).sort();
-    return crypto.createHash("sha1").update(sorted.join(" ")).digest("hex");
+    const digest = crypto.createHash("sha1").update(sorted.join(" ")).digest("hex");
+    tokenDigestCache.set(filePath, { sig, digest });
+    return digest;
   } catch {
+    tokenDigestCache.delete(filePath);
     return "missing";
   }
 }

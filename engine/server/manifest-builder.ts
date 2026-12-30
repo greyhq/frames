@@ -8,6 +8,8 @@ export interface ManifestPageSpec {
   relPath: string;
   folder: string;
   fallbackTitle: string;
+  staticTitle: string | null;
+  staticFrameCount: number;
   mtimeMs: number;
   importUrl: string;
 }
@@ -33,11 +35,32 @@ export function stripAnsi(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
+function parseStaticPageMeta(absPath: string): {
+  title: string | null;
+  frameCount: number;
+} {
+  try {
+    const src = fs.readFileSync(absPath, "utf8");
+    const titleMatch = src.match(/export\s+const\s+title\s*=\s*["'`]([^"'`]+)["'`]/);
+    const title = titleMatch?.[1]?.trim() || null;
+
+    const framesBlock = src.match(/export\s+const\s+(?:frames|boards)\s*=\s*\[([\s\S]*?)\];/);
+    if (framesBlock?.[1]) {
+      const ids = framesBlock[1].match(/\bid\s*:\s*["'`][^"'`]+["'`]/g);
+      return { title, frameCount: ids ? ids.length : 0 };
+    }
+    if (/export\s+default\s+/.test(src)) {
+      return { title, frameCount: 1 };
+    }
+    return { title, frameCount: 0 };
+  } catch {
+    return { title: null, frameCount: 0 };
+  }
+}
+
 function getLatestHelperMtimeMs(framesDir: string): number {
   let latest = 0;
-  if (!fs.existsSync(framesDir)) {
-    return latest;
-  }
+  if (!fs.existsSync(framesDir)) return latest;
   const walk = (dir: string, insideHelper: boolean) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
@@ -63,6 +86,7 @@ export function buildManifestSpecs(
   config: ResolvedFramesConfig,
   fileRevisions: Map<string, number>,
   helperRevision: number,
+  knownFileSigs?: Map<string, string>,
 ): {
   pages: ManifestPageSpec[];
   providers: ManifestProvidersSpec | null;
@@ -75,14 +99,18 @@ export function buildManifestSpecs(
     const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
     const folder = path.dirname(relPath) === "." ? "" : path.dirname(relPath);
     const stat = fs.statSync(absPath);
+    knownFileSigs?.set(absPath, `${stat.size}:${stat.mtimeMs}`);
     const id = relPath.replace(/\.(tsx|jsx)$/, "");
     const ver = Math.max(Math.trunc(stat.mtimeMs), helperMtime);
     const rev = (fileRevisions.get(absPath) ?? 0) + helperRevision;
+    const meta = parseStaticPageMeta(absPath);
     return {
       id,
       relPath,
       folder,
       fallbackTitle: toDisplayLabel(relPath),
+      staticTitle: meta.title,
+      staticFrameCount: meta.frameCount,
       mtimeMs: stat.mtimeMs,
       importUrl: `${toViteFsPath(absPath)}?t=${ver}&r=${rev}`,
     };
@@ -91,7 +119,9 @@ export function buildManifestSpecs(
   let providers: ManifestProvidersSpec | null = null;
   if (providersFile) {
     const relPath = path.relative(config.framesDir, providersFile).split(path.sep).join("/");
-    const ver = Math.max(Math.trunc(fs.statSync(providersFile).mtimeMs), helperMtime);
+    const pStat = fs.statSync(providersFile);
+    knownFileSigs?.set(providersFile, `${pStat.size}:${pStat.mtimeMs}`);
+    const ver = Math.max(Math.trunc(pStat.mtimeMs), helperMtime);
     const rev = (fileRevisions.get(providersFile) ?? 0) + helperRevision;
     providers = {
       relPath,
@@ -106,11 +136,13 @@ export function generateManifestModule(
   config: ResolvedFramesConfig,
   fileRevisions: Map<string, number>,
   helperRevision: number,
+  knownFileSigs?: Map<string, string>,
 ): string {
   const { pages: pageEntries, providers } = buildManifestSpecs(
     config,
     fileRevisions,
     helperRevision,
+    knownFileSigs,
   );
 
   return `async function fetchCompileError(relPath, fallbackErr) {
@@ -157,19 +189,20 @@ export const project = ${JSON.stringify({
 
 export const pageSpecs = ${JSON.stringify(pageEntries)};
 
-export const pages = await Promise.all(
-  pageSpecs.map(async (spec) => {
-    const loaded = await safeLoadModule(spec.importUrl, spec.relPath);
-    return {
-      id: spec.id,
-      relPath: spec.relPath,
-      folder: spec.folder,
-      fallbackTitle: spec.fallbackTitle,
-      mtimeMs: spec.mtimeMs,
-      module: loaded.module,
-      compileError: loaded.compileError,
-    };
-  }),
-);
+export async function loadPageSpec(spec) {
+  const loaded = await safeLoadModule(spec.importUrl, spec.relPath);
+  return {
+    id: spec.id,
+    relPath: spec.relPath,
+    folder: spec.folder,
+    fallbackTitle: spec.fallbackTitle,
+    staticTitle: spec.staticTitle,
+    staticFrameCount: spec.staticFrameCount,
+    mtimeMs: spec.mtimeMs,
+    loaded: true,
+    module: loaded.module,
+    compileError: loaded.compileError,
+  };
+}
 `;
 }

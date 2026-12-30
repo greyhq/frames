@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type {
   DiscoveredPage,
@@ -29,12 +29,14 @@ interface FramesAppProps {
   project: ProjectInfo;
   pages: DiscoveredPage[];
   Providers?: ComponentType<{ children: ReactNode }> | null;
+  onRequestPage?: (pageId: string) => void;
 }
 
 export function FramesApp({
   project,
   pages,
   Providers = null,
+  onRequestPage,
 }: FramesAppProps): ReactElement {
   const stageHandleRef = useRef<InfiniteStageHandle | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -71,8 +73,13 @@ export function FramesApp({
     () => (pages.length === 0 ? null : pages.find((p) => p.id === selectedPageId) ?? pages[0]!),
     [pages, selectedPageId],
   );
+  useEffect(() => {
+    if (activePage && activePage.loaded === false) {
+      onRequestPage?.(activePage.id);
+    }
+  }, [activePage, onRequestPage]);
   const activeFrames = useMemo(
-    () => (activePage ? normalizeFrames(activePage) : []),
+    () => (activePage && activePage.loaded !== false ? normalizeFrames(activePage) : []),
     [activePage],
   );
   const pageSummaries = useMemo(() => buildPageSummaries(pages), [pages]);
@@ -273,7 +280,7 @@ export function FramesApp({
 
       {activePage?.compileError ? (
         <CompileErrorOverlay error={activePage.compileError} backdropRef={backdropRef} />
-      ) : !activePage || activeFrames.length === 0 ? (
+      ) : activePage?.loaded === false ? null : !activePage || activeFrames.length === 0 ? (
         <EmptyCanvasOverlay project={project} backdropRef={backdropRef} />
       ) : null}
     </div>

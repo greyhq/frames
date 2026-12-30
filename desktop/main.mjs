@@ -1,5 +1,7 @@
 import { app } from "electron";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { parseCliArgs } from "./lib/cli-args.mjs";
 import { startEngine } from "./lib/engine-bridge.mjs";
 import { readLastProject } from "./lib/paths.mjs";
@@ -11,6 +13,26 @@ import { runSelfTestMode } from "./modes/self-test.mjs";
 
 const MAIN_ENTRY_TS = Date.now();
 const cli = parseCliArgs(process.argv, MAIN_ENTRY_TS);
+
+// Isolate headless Electron userData so CLI/test runs never contend on the live Frames.app
+// Chromium profile lock (~800ms stall on NetworkService/Cache when both share userData).
+let ephemeralUserData = null;
+if (
+  cli.mode === "screenshot" ||
+  cli.mode === "inspect" ||
+  cli.mode === "self-test" ||
+  cli.mode === "perf"
+) {
+  ephemeralUserData = path.join(os.tmpdir(), `frames-headless-${process.pid}`);
+  app.setPath("userData", ephemeralUserData);
+  process.on("exit", () => {
+    try {
+      fs.rmSync(ephemeralUserData, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  });
+}
 
 const pendingOpen = { path: null };
 if (cli.mode === "app") {

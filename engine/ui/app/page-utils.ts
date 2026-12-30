@@ -27,20 +27,20 @@ export function normalizeFrames(page: DiscoveredPage): FrameDefinition[] {
 }
 
 export function getPageTitle(page: DiscoveredPage): string {
-  return page.module.title?.trim() || page.fallbackTitle;
+  return page.module.title?.trim() || page.staticTitle?.trim() || page.fallbackTitle;
 }
 
 export function buildPageSummaries(
   pages: DiscoveredPage[],
 ): SerializedPageSummary[] {
   return pages.map((page) => {
-    const list = normalizeFrames(page);
+    const list = page.loaded === false ? [] : normalizeFrames(page);
     return {
       id: page.id,
       title: getPageTitle(page),
       folder: page.folder,
       relPath: page.relPath,
-      frameCount: list.length,
+      frameCount: page.loaded === false ? (page.staticFrameCount ?? 0) : list.length,
       frames: list.map((f) => ({
         id: f.id,
         title: f.title,

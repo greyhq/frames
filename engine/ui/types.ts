@@ -52,6 +52,9 @@ export interface DiscoveredPage {
   relPath: string;
   folder: string;
   fallbackTitle: string;
+  staticTitle?: string | null;
+  staticFrameCount?: number;
+  loaded?: boolean;
   mtimeMs: number;
   module: FramesPageModule;
   compileError?: PageCompileError | null;

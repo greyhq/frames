@@ -1,73 +1,105 @@
 import "virtual:frames-project.css";
-import "./styles/index.css";
-import { StrictMode } from "react";
+import "./styles/base.css";
+import "./styles/frame-card.css";
+import "./styles/chrome.css";
+import "./styles/select.css";
+import "./styles/feedback.css";
+import "./styles/overlays.css";
 import type { ComponentType, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import * as manifest from "virtual:frames-manifest";
-import type { DiscoveredPage, ProjectInfo } from "./types.ts";
+import type { VirtualPageSpec } from "virtual:frames-manifest";
+import type { DiscoveredPage } from "./types.ts";
 import { FramesApp } from "./app/frames-app.tsx";
 
-interface ManifestPageSpec {
-  id: string;
-  relPath: string;
-  folder: string;
-  fallbackTitle: string;
-  mtimeMs: number;
-  importUrl: string;
-}
-
-interface ManifestProvidersSpec {
-  relPath: string;
-  importUrl: string;
-}
-
 interface PagesUpdatePayload {
-  pages: ManifestPageSpec[];
-  providers: ManifestProvidersSpec | null;
+  pages: VirtualPageSpec[];
+  providers: { relPath: string; importUrl: string } | null;
 }
 
 const rootEl = document.getElementById("frames-root");
 const root = rootEl ? createRoot(rootEl) : null;
 
+let currentSpecs: VirtualPageSpec[] = [...manifest.pageSpecs];
 const loadedPageCache = new Map<string, { importUrl: string; page: DiscoveredPage }>();
-manifest.pages.forEach((page, idx) => {
-  const spec = manifest.pageSpecs[idx];
-  if (spec) {
-    loadedPageCache.set(page.id, { importUrl: spec.importUrl, page });
-  }
-});
-
+const pendingLoads = new Set<string>();
 let currentProvidersUrl: string | null = manifest.providersSpec?.importUrl ?? null;
 let currentProviders: ComponentType<{ children: ReactNode }> | null = manifest.Providers;
 let updateSeq = 0;
 
-function render(state: {
-  project: ProjectInfo;
-  pages: DiscoveredPage[];
-  Providers: ComponentType<{ children: ReactNode }> | null;
-}): void {
+function makePlaceholder(spec: VirtualPageSpec): DiscoveredPage {
+  return {
+    id: spec.id,
+    relPath: spec.relPath,
+    folder: spec.folder,
+    fallbackTitle: spec.fallbackTitle,
+    staticTitle: spec.staticTitle,
+    staticFrameCount: spec.staticFrameCount,
+    loaded: false,
+    mtimeMs: spec.mtimeMs,
+    module: {},
+    compileError: null,
+  };
+}
+
+function buildCurrentPages(): DiscoveredPage[] {
+  return currentSpecs.map((spec) => {
+    const cached = loadedPageCache.get(spec.id);
+    return cached ? cached.page : makePlaceholder(spec);
+  });
+}
+
+function render(): void {
   root?.render(
-    <StrictMode>
-      <FramesApp
-        project={state.project}
-        pages={state.pages}
-        Providers={state.Providers}
-      />
-    </StrictMode>,
+    <FramesApp
+      project={manifest.project}
+      pages={buildCurrentPages()}
+      Providers={currentProviders}
+      onRequestPage={requestPageLoad}
+    />,
   );
 }
 
-render({
-  project: manifest.project,
-  pages: manifest.pages,
-  Providers: manifest.Providers,
-});
+function requestPageLoad(pageId: string): void {
+  const spec = currentSpecs.find((s) => s.id === pageId);
+  if (!spec) return;
+  const cached = loadedPageCache.get(spec.id);
+  if (cached && cached.importUrl === spec.importUrl) return;
+  if (pendingLoads.has(spec.importUrl)) return;
+
+  pendingLoads.add(spec.importUrl);
+  const mySeq = updateSeq;
+  void manifest.loadPageSpec(spec).then((page) => {
+    pendingLoads.delete(spec.importUrl);
+    if (mySeq !== updateSeq) return;
+    loadedPageCache.set(spec.id, { importUrl: spec.importUrl, page });
+    render();
+  });
+}
+
+// Pick ONLY the initial active page (from URL capture param, localStorage, or first page)
+// so startup never blocks on compiling dozens of untouched .frames/*.tsx files.
+const urlParams = new URLSearchParams(window.location.search);
+const savedPageId =
+  urlParams.get("capture") === "1"
+    ? (urlParams.get("page") ?? "")
+    : (window.localStorage.getItem(`frames:page:${manifest.project.root}`) ?? "");
+const initialSpec =
+  currentSpecs.find((s) => s.id === savedPageId) ?? currentSpecs[0] ?? null;
+
+if (initialSpec) {
+  const initialPage = await manifest.loadPageSpec(initialSpec);
+  loadedPageCache.set(initialSpec.id, {
+    importUrl: initialSpec.importUrl,
+    page: initialPage,
+  });
+}
+
+render();
 
 if (import.meta.hot) {
   import.meta.hot.on("frames:css-update", (payload: { css?: string }) => {
-    if (typeof payload?.css !== "string") {
-      return;
-    }
+    if (typeof payload?.css !== "string") return;
     const existing = document.querySelector<HTMLStyleElement>(
       'style[data-vite-dev-id*="__frames_project__.css"]',
     );
@@ -87,10 +119,9 @@ if (import.meta.hot) {
   });
 
   import.meta.hot.on("frames:pages-update", async (payload: PagesUpdatePayload) => {
-    if (!payload || !Array.isArray(payload.pages)) {
-      return;
-    }
+    if (!payload || !Array.isArray(payload.pages)) return;
     const mySeq = ++updateSeq;
+    const prevIds = new Set(currentSpecs.map((s) => s.id));
 
     let nextProviders = currentProviders;
     const nextProvidersUrl = payload.providers?.importUrl ?? null;
@@ -108,54 +139,31 @@ if (import.meta.hot) {
       }
     }
 
-    const nextPages = await Promise.all(
-      payload.pages.map(async (spec): Promise<DiscoveredPage> => {
-        const cached = loadedPageCache.get(spec.id);
-        if (cached && cached.importUrl === spec.importUrl) {
-          return cached.page;
-        }
-        const loaded = await manifest.safeLoadModule(spec.importUrl, spec.relPath);
-        return {
-          id: spec.id,
-          relPath: spec.relPath,
-          folder: spec.folder,
-          fallbackTitle: spec.fallbackTitle,
-          mtimeMs: spec.mtimeMs,
-          module: loaded.module,
-          compileError: loaded.compileError,
-        };
-      }),
-    );
-
-    if (mySeq !== updateSeq) {
-      return;
-    }
-
-    loadedPageCache.clear();
-    payload.pages.forEach((spec, idx) => {
-      const page = nextPages[idx];
-      if (page) {
-        loadedPageCache.set(spec.id, { importUrl: spec.importUrl, page });
-      }
+    // Only reload pages that were already loaded (or newly added files so auto-switch is instant).
+    const specsToReload = payload.pages.filter((spec) => {
+      const cached = loadedPageCache.get(spec.id);
+      if (cached) return cached.importUrl !== spec.importUrl;
+      return !prevIds.has(spec.id);
     });
+
+    const reloaded = await Promise.all(
+      specsToReload.map(async (spec) => ({
+        spec,
+        page: await manifest.loadPageSpec(spec),
+      })),
+    );
+    if (mySeq !== updateSeq) return;
+
+    const validIds = new Set(payload.pages.map((s) => s.id));
+    for (const id of Array.from(loadedPageCache.keys())) {
+      if (!validIds.has(id)) loadedPageCache.delete(id);
+    }
+    for (const { spec, page } of reloaded) {
+      loadedPageCache.set(spec.id, { importUrl: spec.importUrl, page });
+    }
+    currentSpecs = payload.pages;
     currentProvidersUrl = nextProvidersUrl;
     currentProviders = nextProviders;
-
-    render({
-      project: manifest.project,
-      pages: nextPages,
-      Providers: nextProviders,
-    });
-  });
-
-  import.meta.hot.accept("virtual:frames-manifest", (next) => {
-    if (next && "project" in next && Array.isArray(next.pages)) {
-      const mod = next as unknown as typeof manifest;
-      render({
-        project: mod.project,
-        pages: mod.pages,
-        Providers: mod.Providers,
-      });
-    }
+    render();
   });
 }
