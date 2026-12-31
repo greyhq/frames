@@ -1,7 +1,8 @@
 import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { sleep } from "../lib/engine-bridge.mjs";
+import { makeSubtargetJs } from "../lib/capture-scripts.mjs";
+import { captureRegionPng } from "../lib/capture-window.mjs";
 import {
   formatHeadlessErrorPayload,
   loadHeadlessCapturePage,
@@ -47,47 +48,9 @@ export async function runScreenshotMode(cli, prestartedEnginePromise) {
 
     // Optional zoomed-in close-up crop on a specific [data-frame-block] or CSS selector.
     if (cli.blockId || cli.selector) {
-      const sub = await win.webContents.executeJavaScript(`(() => {
-        const root = document.getElementById('frames-capture-target');
-        if (!root) return { error: 'Missing capture root' };
-        const blockId = ${JSON.stringify(cli.blockId)};
-        const selector = ${JSON.stringify(cli.selector)};
-        const pad = ${JSON.stringify(cli.pad)};
-        const rootRect = root.getBoundingClientRect();
-        const availableBlocks = Array.from(root.querySelectorAll('[data-frame-block]'))
-          .map((n) => n.getAttribute('data-frame-block'))
-          .filter(Boolean);
-        let el = null;
-        try {
-          el = blockId
-            ? root.querySelector('[data-frame-block="' + CSS.escape(blockId) + '"]')
-            : root.querySelector(selector);
-        } catch (err) {
-          return { error: 'Invalid selector: ' + (err instanceof Error ? err.message : String(err)), availableBlocks };
-        }
-        if (!el) {
-          return {
-            error: blockId
-              ? 'Block "' + blockId + '" not found in frame'
-              : 'Selector "' + selector + '" matched no element in frame',
-            availableBlocks,
-          };
-        }
-        const r = el.getBoundingClientRect();
-        const left = Math.max(Math.floor(rootRect.left), Math.floor(r.left - pad));
-        const top = Math.max(Math.floor(rootRect.top), Math.floor(r.top - pad));
-        const right = Math.min(Math.ceil(rootRect.right), Math.ceil(r.right + pad));
-        const bottom = Math.min(Math.ceil(rootRect.bottom), Math.ceil(r.bottom + pad));
-        return {
-          box: {
-            x: left,
-            y: top,
-            width: Math.max(1, right - left),
-            height: Math.max(1, bottom - top),
-          },
-        };
-      })()`);
-
+      const sub = await win.webContents.executeJavaScript(
+        makeSubtargetJs(cli.blockId, cli.selector, cli.pad),
+      );
       if (sub.error) {
         process.stderr.write(
           JSON.stringify({
@@ -107,27 +70,9 @@ export async function runScreenshotMode(cli, prestartedEnginePromise) {
       box = sub.box;
     }
 
-    if (fullBox.x + fullBox.width > 1600 || fullBox.y + fullBox.height > 1200) {
-      win.setContentSize(
-        Math.max(fullBox.x + fullBox.width, 1),
-        Math.max(fullBox.y + fullBox.height, 1),
-      );
-      await sleep(160);
-    } else {
-      await win.webContents.executeJavaScript(
-        `new Promise((r) => requestAnimationFrame(r))`,
-      );
-    }
-
-    const img = await win.webContents.capturePage({
-      x: box.x,
-      y: box.y,
-      width: box.width,
-      height: box.height,
-    });
-
+    const png = await captureRegionPng(win, box, fullBox, cli.scale || 2);
     fs.mkdirSync(path.dirname(cli.outputPath), { recursive: true });
-    fs.writeFileSync(cli.outputPath, img.toPNG());
+    fs.writeFileSync(cli.outputPath, png);
 
     process.stdout.write(
       JSON.stringify({

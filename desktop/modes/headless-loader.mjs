@@ -41,8 +41,8 @@ export async function loadHeadlessCapturePage(cli, prestartedEnginePromise) {
   let state = null;
   for (let attempt = 0; attempt < 200; attempt += 1) {
     state = await win.webContents.executeJavaScript(`(async () => {
-      if (document.fonts && document.fonts.ready) {
-        await document.fonts.ready;
+      if (document.documentElement.dataset.captureReady !== '1') {
+        return null;
       }
       const errEl = document.querySelector('.fr-frame-error');
       if (errEl) {

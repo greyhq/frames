@@ -35,6 +35,9 @@ interface FrameCardProps {
 }
 
 const AUTO_DIFF_TTL_MS = 3200;
+const EMPTY_ACTIVITIES: LiveActivityEntry[] = [];
+const EMPTY_NOTES: Array<{ note: ReviewNote; number: number }> = [];
+const EMPTY_ISSUES: NamingIssue[] = [];
 
 export function FrameCard({
   frame,
@@ -42,10 +45,10 @@ export function FrameCard({
   rootClassName,
   showAppearanceBadge,
   Providers = null,
-  activities = [],
-  notes = [],
+  activities = EMPTY_ACTIVITIES,
+  notes = EMPTY_NOTES,
   activeNoteId = null,
-  namingIssues = [],
+  namingIssues = EMPTY_ISSUES,
   onOpenNote,
   onMoveNote,
 }: FrameCardProps): ReactElement {
@@ -95,7 +98,10 @@ export function FrameCard({
       }
     }
 
-    setBlockNamingIssues(validateBlockIds(rawBlockIds, frame.id));
+    const nextIssues = validateBlockIds(rawBlockIds, frame.id);
+    setBlockNamingIssues((prev) =>
+      prev.length === 0 && nextIssues.length === 0 ? prev : nextIssues,
+    );
 
     if (
       renderChanged &&
@@ -148,7 +154,7 @@ export function FrameCard({
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) {
-      setBlockRects([]);
+      setBlockRects((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
@@ -170,7 +176,7 @@ export function FrameCard({
     }
 
     if (targets.size === 0) {
-      setBlockRects([]);
+      setBlockRects((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 

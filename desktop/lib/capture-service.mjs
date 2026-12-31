@@ -1,18 +1,14 @@
-import { BrowserWindow, clipboard, ClipboardItem } from "electron";
+import { clipboard, ClipboardItem } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { sleep } from "./engine-bridge.mjs";
+import { makeInspectJs, makeSubtargetJs } from "./capture-scripts.mjs";
 import {
-  makeInspectJs,
-  makeSubtargetJs,
-  READ_CAPTURE_STATE_JS,
-} from "./capture-scripts.mjs";
+  captureRegionPng,
+  createWarmCaptureWindow,
+} from "./capture-window.mjs";
 import { formatHeadlessErrorPayload } from "../modes/headless-loader.mjs";
-
-const BASE_W = 1600;
-const BASE_H = 1200;
 
 export function getControlSocketPath(projectRoot) {
   let canonical = path.resolve(projectRoot);
@@ -26,61 +22,10 @@ export function getControlSocketPath(projectRoot) {
 }
 
 export function createWarmCaptureService({ engineUrl, projectRoot }) {
-  let win = null;
-  let readyPromise = null;
+  const warmWindow = createWarmCaptureWindow(engineUrl);
   let queue = Promise.resolve();
   let server = null;
   const socketPath = getControlSocketPath(projectRoot);
-
-  async function ensureWarmWindow() {
-    if (win && !win.isDestroyed() && readyPromise) {
-      await readyPromise;
-      return win;
-    }
-    win = new BrowserWindow({
-      width: BASE_W,
-      height: BASE_H,
-      show: false,
-      paintWhenInitiallyHidden: true,
-      enableLargerThanScreen: true,
-      backgroundColor: "#dcdce1",
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        backgroundThrottling: false,
-        offscreen: true,
-      },
-    });
-    win.webContents.setFrameRate(60);
-    readyPromise = (async () => {
-      await win.loadURL(`${engineUrl}/?capture=1&warm=1`);
-      for (let i = 0; i < 150; i += 1) {
-        const ready = await win.webContents.executeJavaScript(`Boolean(window.__framesCapture)`);
-        if (ready) break;
-        await sleep(10);
-      }
-    })();
-    await readyPromise;
-    return win;
-  }
-
-  async function renderInWarmWindow({ pageId, frameId, theme, strict }) {
-    const w = await ensureWarmWindow();
-    const pageErrors = [];
-    const onConsole = (event) => {
-      if (event.level === "error") pageErrors.push(event.message);
-    };
-    w.webContents.on("console-message", onConsole);
-    try {
-      await w.webContents.executeJavaScript(
-        `window.__framesCapture.render(${JSON.stringify({ pageId, frameId, theme, strict })})`,
-      );
-      const state = await w.webContents.executeJavaScript(READ_CAPTURE_STATE_JS);
-      return { win: w, state, pageErrors };
-    } finally {
-      w.webContents.removeListener("console-message", onConsole);
-    }
-  }
 
   async function capturePngBuffer({
     pageId,
@@ -92,7 +37,7 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
     scale = 2,
     strict = true,
   }) {
-    const { win: w, state, pageErrors } = await renderInWarmWindow({
+    const { win: w, state, pageErrors } = await warmWindow.render({
       pageId,
       frameId,
       theme,
@@ -119,46 +64,9 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
       box = sub.box;
     }
 
-    const needW = Math.max(BASE_W, fullBox.x + fullBox.width);
-    const needH = Math.max(BASE_H, fullBox.y + fullBox.height);
-    const [curW, curH] = w.getContentSize();
-    if (needW > curW || needH > curH) {
-      w.setContentSize(needW, needH);
-      await sleep(80);
-    }
-
-    let cdpScaled = false;
-    if (scale && scale !== 2) {
-      try {
-        if (!w.webContents.debugger.isAttached()) w.webContents.debugger.attach("1.3");
-        await w.webContents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
-          width: needW,
-          height: needH,
-          deviceScaleFactor: scale,
-          mobile: false,
-        });
-        cdpScaled = true;
-        await w.webContents.executeJavaScript(`new Promise((r) => requestAnimationFrame(r))`);
-      } catch {
-        // fall back to default 2x scale
-      }
-    }
-
-    const img = await w.webContents.capturePage({
-      x: box.x,
-      y: box.y,
-      width: box.width,
-      height: box.height,
-    });
-    if (cdpScaled) {
-      try {
-        await w.webContents.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-      } catch {
-        // ignore
-      }
-    }
-    if (img.isEmpty()) return { ok: false, error: "Captured image was empty" };
-    return { ok: true, box, png: img.toPNG() };
+    const png = await captureRegionPng(w, box, fullBox, scale || 2);
+    if (!png || png.length === 0) return { ok: false, error: "Captured image was empty" };
+    return { ok: true, box, png };
   }
 
   const enqueue = (fn) => {
@@ -185,7 +93,7 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
   }
 
   async function handleInspect(opts) {
-    const { win: w, state, pageErrors } = await renderInWarmWindow({
+    const { win: w, state, pageErrors } = await warmWindow.render({
       pageId: opts.pageId || "",
       frameId: opts.frameId || "",
       theme: opts.theme === "dark" ? "dark" : "light",
@@ -243,8 +151,13 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
           res.statusCode = 500;
           res.setHeader("Content-Type", "application/json");
           res.end(
-            JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }) +
-              "\n",
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+              ...(Array.isArray(err?.pageErrors) && err.pageErrors.length > 0
+                ? { pageErrors: err.pageErrors }
+                : {}),
+            }) + "\n",
           );
         }
       });
@@ -256,7 +169,7 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
   server.on("error", () => {});
 
   const warmTimer = setTimeout(() => {
-    void enqueue(() => ensureWarmWindow().catch(() => {}));
+    void enqueue(() => warmWindow.ensure().catch(() => {}));
   }, 600);
   warmTimer.unref?.();
 
@@ -270,10 +183,7 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
         server = null;
       }
       try { fs.unlinkSync(socketPath); } catch {}
-      if (win && !win.isDestroyed()) {
-        win.destroy();
-        win = null;
-      }
+      warmWindow.reset();
     },
   };
 }

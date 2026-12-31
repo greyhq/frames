@@ -50,15 +50,55 @@ function applyLiveCss(css: string): void {
   fallback.textContent = css;
 }
 
+async function waitForImages(container: HTMLElement, timeoutMs = 4000): Promise<void> {
+  // Yield one tick so Chromium transitions freshly mounted <img> elements out of the
+  // initial (complete === true, naturalWidth === 0) state and starts their fetches.
+  await new Promise<void>((r) => requestAnimationFrame(() => r()));
+  const imgs = Array.from(container.querySelectorAll<HTMLImageElement>("img")).filter((img) =>
+    Boolean(img.getAttribute("src") || img.currentSrc),
+  );
+  if (imgs.length === 0) return;
+  await Promise.all(
+    imgs.map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            resolve();
+          };
+          const timer = window.setTimeout(finish, timeoutMs);
+          const decodeAndFinish = () => {
+            if (img.naturalWidth > 0 && typeof img.decode === "function") {
+              img.decode().then(finish, finish);
+            } else {
+              finish();
+            }
+          };
+          if (img.complete && img.naturalWidth > 0) {
+            decodeAndFinish();
+            return;
+          }
+          img.addEventListener("load", decodeAndFinish, { once: true });
+          img.addEventListener("error", finish, { once: true });
+        }),
+    ),
+  );
+}
+
 const rootEl = document.getElementById("frames-root");
 if (rootEl) {
-  const root = createRoot(rootEl);
+  let root = createRoot(rootEl);
+  let renderSeq = 0;
   let currentSpecs: VirtualPageSpec[] = [...manifest.pageSpecs];
   const pageCache = new Map<string, { importUrl: string; page: DiscoveredPage }>();
   let currentProvidersUrl: string | null = manifest.providersSpec?.importUrl ?? null;
   let currentProviders: ComponentType<{ children: ReactNode }> | null = manifest.Providers;
 
   async function syncAndRender(req: CaptureRenderRequest, syncServer: boolean): Promise<void> {
+    document.documentElement.dataset.captureReady = "0";
     if (syncServer) {
       const res = await fetch("/__frames/sync-manifest");
       if (res.ok) {
@@ -98,23 +138,44 @@ if (rootEl) {
     }
 
     document.documentElement.dataset.canvasTone = req.theme;
-    flushSync(() => {
-      root.render(
-        <CaptureView
-          project={manifest.project}
-          pages={loadedPages}
-          Providers={currentProviders}
-          pageId={req.pageId}
-          frameId={req.frameId}
-          theme={req.theme}
-          strict={req.strict}
-        />,
-      );
-    });
+    renderSeq += 1;
+    const renderView = () =>
+      flushSync(() => {
+        root.render(
+          <CaptureView
+            key={renderSeq}
+            project={manifest.project}
+            pages={loadedPages}
+            Providers={currentProviders}
+            pageId={req.pageId}
+            frameId={req.frameId}
+            theme={req.theme}
+            strict={req.strict}
+          />,
+        );
+      });
+    try {
+      renderView();
+    } catch (err) {
+      // Recreate root so a catastrophic render error outside FrameErrorBoundary
+      // cannot poison subsequent captures in this warm window.
+      try {
+        root.unmount();
+      } catch {
+        // ignore
+      }
+      root = createRoot(rootEl!);
+      throw err;
+    }
+
+    await waitForImages(rootEl!);
     if (document.fonts?.ready) {
       await document.fonts.ready;
     }
-    await new Promise((r) => requestAnimationFrame(r));
+    await new Promise<void>((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => r())),
+    );
+    document.documentElement.dataset.captureReady = "1";
   }
 
   window.__framesCapture = {

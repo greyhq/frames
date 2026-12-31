@@ -1,3 +1,22 @@
+export function makeWarmRenderJs(req) {
+  return `(async () => {
+    try {
+      if (!window.__framesCapture || typeof window.__framesCapture.render !== 'function') {
+        return { ok: false, needsRecovery: true, error: 'Warm capture runtime not initialized' };
+      }
+      await window.__framesCapture.render(${JSON.stringify(req)});
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        needsRecovery: true,
+        error: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+      };
+    }
+  })()`;
+}
+
 export const READ_CAPTURE_STATE_JS = `(() => {
   const errEl = document.querySelector('.fr-frame-error');
   if (errEl) {
