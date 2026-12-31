@@ -122,6 +122,12 @@ export function FrameCard({
 
     prevFrameSigRef.current = currentSig;
     prevBlockSigsRef.current = nextBlockSigs;
+
+    const imgs = surface.getElementsByTagName("img");
+    for (let i = 0; i < imgs.length; i += 1) {
+      const img = imgs[i];
+      if (img && !img.hasAttribute("decoding")) img.decoding = "async";
+    }
   }, [frame.render]);
 
   useEffect(() => {

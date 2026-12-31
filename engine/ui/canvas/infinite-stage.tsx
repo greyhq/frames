@@ -55,6 +55,7 @@ export function InfiniteStage({
   const lastReportedPercentRef = useRef(100);
   const animRafRef = useRef<number | null>(null);
   const springRafRef = useRef<number | null>(null);
+  const flushRafRef = useRef<number | null>(null);
   const gestureTimerRef = useRef<number | null>(null);
   const gesturingRef = useRef(false);
   const hasUserAdjustedRef = useRef(false);
@@ -75,20 +76,24 @@ export function InfiniteStage({
       stageRef.current.style.willChange = "transform";
     }
     if (gestureTimerRef.current !== null) window.clearTimeout(gestureTimerRef.current);
-    gestureTimerRef.current = window.setTimeout(endGesture, 140);
+    gestureTimerRef.current = window.setTimeout(endGesture, 260);
   };
 
-  useEffect(() => endGesture, []);
+  useEffect(
+    () => () => {
+      endGesture();
+      if (flushRafRef.current !== null) cancelAnimationFrame(flushRafRef.current);
+    },
+    [],
+  );
 
   const cancelAnimations = () => {
-    if (animRafRef.current !== null) {
-      cancelAnimationFrame(animRafRef.current);
-      animRafRef.current = null;
-    }
-    if (springRafRef.current !== null) {
-      cancelAnimationFrame(springRafRef.current);
-      springRafRef.current = null;
-    }
+    if (animRafRef.current !== null) cancelAnimationFrame(animRafRef.current);
+    if (springRafRef.current !== null) cancelAnimationFrame(springRafRef.current);
+    if (flushRafRef.current !== null) cancelAnimationFrame(flushRafRef.current);
+    animRafRef.current = null;
+    springRafRef.current = null;
+    flushRafRef.current = null;
     targetRef.current = null;
   };
 
@@ -120,6 +125,15 @@ export function InfiniteStage({
       lastReportedPercentRef.current = percent;
       onZoomChangeRef.current(percent);
     }
+  };
+
+  const scheduleCameraFlush = () => {
+    bumpGesture();
+    if (flushRafRef.current !== null) return;
+    flushRafRef.current = requestAnimationFrame(() => {
+      flushRafRef.current = null;
+      applyCameraToDom(false);
+    });
   };
 
   const getCenter = () =>
@@ -158,7 +172,7 @@ export function InfiniteStage({
       }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
-      const alpha = 1 - Math.exp(-dt * 26);
+      const alpha = 1 - Math.exp(-dt * 34);
       const cur = cameraRef.current;
       const nextX = cur.x + (target.x - cur.x) * alpha;
       const nextY = cur.y + (target.y - cur.y) * alpha;
@@ -172,7 +186,7 @@ export function InfiniteStage({
         cameraRef.current = { ...target };
         targetRef.current = null;
         springRafRef.current = null;
-        applyCameraToDom(true);
+        applyCameraToDom(false);
         return;
       }
       cameraRef.current = { x: nextX, y: nextY, zoom: nextZ };
@@ -182,19 +196,9 @@ export function InfiniteStage({
     springRafRef.current = requestAnimationFrame(step);
   };
 
-  const zoomToPoint = (
-    targetZoom: number,
-    clientX?: number,
-    clientY?: number,
-    animated = false,
-  ) => {
+  const zoomToPoint = (targetZoom: number, clientX?: number, clientY?: number, animated = false) => {
     const { cx, cy } = getCenter();
-    const next = computeZoomTarget(
-      cameraRef.current,
-      targetZoom,
-      clientX ?? cx,
-      clientY ?? cy,
-    );
+    const next = computeZoomTarget(cameraRef.current, targetZoom, clientX ?? cx, clientY ?? cy);
     if (animated) {
       animateCameraTo(next);
     } else {
@@ -270,8 +274,7 @@ export function InfiniteStage({
     animRafRef,
     callbacksRef,
     cancelAnimations,
-    applyCameraToDom,
-    zoomToPoint,
+    scheduleCameraFlush,
     startSpringLoop,
   });
 

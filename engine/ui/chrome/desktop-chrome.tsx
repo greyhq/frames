@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement } from "react";
 import type {
   FrameThemeMode,
   SerializedPageSummary,
   UpdateStatusPayload,
 } from "../types.ts";
-import GlassSurface, { GlassGroup, GlassLens } from "../vendor/react-bits/glass-surface.tsx";
+import { FrostedSurface } from "./frosted-surface.tsx";
 import {
   CloseSmallIcon,
   ContrastIcon,
@@ -43,7 +43,6 @@ interface DesktopChromeProps {
   feedbackCopied: boolean;
   zoomStore: ZoomStore;
   updateStatus: UpdateStatusPayload | null;
-  backdropRef: RefObject<HTMLElement | null>;
   onSetPageMenuOpen: (open: boolean) => void;
   onSelectPage: (pageId: string) => void;
   onChangeTheme: (mode: FrameThemeMode) => void;
@@ -65,7 +64,7 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
   const {
     projectName, activePageTitle, activePageId, pages, editingPageIds,
     pageMenuOpen, themeMode, interactive, noteMode, feedbackCount, feedbackCopied,
-    zoomStore, updateStatus, backdropRef, onSetPageMenuOpen, onSelectPage,
+    zoomStore, updateStatus, onSetPageMenuOpen, onSelectPage,
     onChangeTheme, onToggleInteractive, onToggleNoteMode, onCopyFeedback,
     onClearFeedback, onZoomIn, onZoomOut, onZoomReset, onZoomToFit,
     onOpenProject, onRevealFrames, onCheckForUpdates, onInstallUpdate,
@@ -166,7 +165,6 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
           merge={20}
           open={pageMenuOpen}
           onOpenChange={onSetPageMenuOpen}
-          backdropRef={backdropRef}
           emptyText="No files in .frames/"
           entries={pageEntries}
           triggerLabel={
@@ -179,9 +177,9 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
       </div>
 
       <div className="fr-topbar-right">
-        <GlassGroup merge={0} frost={10} refraction={1} depth={18} shine={1} shadow={0.55} backdrop={backdropRef} className="fr-toolbar-glass-group">
+        <div className="fr-toolbar-glass-group">
           {feedbackCount > 0 ? (
-            <GlassSurface width="auto" height={34} borderRadius={17} tint="#f59e0b" tintOpacity={0.55} adaptive={false} elasticity={0.75} intro={false} className="fr-glass-pill-shell">
+            <FrostedSurface height={34} borderRadius={17} tone="amber" className="fr-glass-pill-shell">
               <div className="fr-feedback-pill">
                 <button type="button" className="fr-feedback-copy-btn" onClick={onCopyFeedback} title="Copy structured notes for your coding agent">
                   <span>{feedbackCopied ? "Copied" : `Copy feedback (${feedbackCount})`}</span>
@@ -190,11 +188,11 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
                   <CloseSmallIcon />
                 </button>
               </div>
-            </GlassSurface>
+            </FrostedSurface>
           ) : null}
 
           {updateStatus ? (
-            <GlassSurface width="auto" height={34} borderRadius={17} tint="auto" tintOpacity={0.34} elasticity={0.8} intro={false} className="fr-glass-pill-shell">
+            <FrostedSurface height={34} borderRadius={17} className="fr-glass-pill-shell">
               <button
                 type="button"
                 className="fr-pill-btn fr-update-pill"
@@ -208,11 +206,16 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
                     : `Update v${updateStatus.latestVersion}`}
                 </span>
               </button>
-            </GlassSurface>
+            </FrostedSurface>
           ) : null}
 
-          <GlassSurface width={104} height={34} borderRadius={17} tint="auto" tintOpacity={0.34} elasticity={0.5} interactive={false} intro={false} className="fr-glass-pill-shell">
+          <FrostedSurface width={104} height={34} borderRadius={17} className="fr-glass-pill-shell">
             <div className="fr-segmented" role="radiogroup" aria-label="Appearance" onKeyDown={onSegmentKeyDown}>
+              <span
+                className="fr-seg-thumb"
+                style={{ transform: `translateX(${themeIndex * 100}%)` }}
+                aria-hidden="true"
+              />
               {(["light", "dark", "both"] as const).map((mode) => (
                 <button
                   key={mode}
@@ -230,50 +233,34 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
                 </button>
               ))}
             </div>
-            <GlassLens
-              control="segments"
-              inset={3}
-              value={themeIndex}
-              onChange={(idx) => {
-                const next = THEME_MODES[idx];
-                if (next) onChangeTheme(next);
-              }}
-            >
-              <div className="fr-segmented fr-segmented--lens" style={{ width: 104 }}>
-                <span className="fr-seg-lens-item"><SunIcon /></span>
-                <span className="fr-seg-lens-item"><MoonIcon /></span>
-                <span className="fr-seg-lens-item"><ContrastIcon /></span>
-              </div>
-            </GlassLens>
-          </GlassSurface>
+          </FrostedSurface>
 
-          <GlassSurface width={34} height={34} borderRadius={17} tint={noteMode ? "#007aff" : "auto"} tintOpacity={noteMode ? 0.78 : 0.34} elasticity={0.9} intro={false} className={`fr-glass-circle-shell ${noteMode ? "fr-glass-circle-shell--active" : ""}`}>
+          <FrostedSurface width={34} height={34} borderRadius={17} tone={noteMode ? "blue" : "neutral"} className={`fr-glass-circle-shell ${noteMode ? "fr-glass-circle-shell--active" : ""}`}>
             <button type="button" className="fr-circle-btn" data-active={noteMode ? "true" : "false"} onClick={onToggleNoteMode} title="Note Mode (N) — Click anywhere on a frame to drop a review note" aria-label="Toggle Note Mode">
               <NoteModeIcon />
             </button>
-          </GlassSurface>
+          </FrostedSurface>
 
-          <GlassSurface width={34} height={34} borderRadius={17} tint={interactive ? "#007aff" : "auto"} tintOpacity={interactive ? 0.78 : 0.34} elasticity={0.9} intro={false} className={`fr-glass-circle-shell ${interactive ? "fr-glass-circle-shell--active" : ""}`}>
+          <FrostedSurface width={34} height={34} borderRadius={17} tone={interactive ? "blue" : "neutral"} className={`fr-glass-circle-shell ${interactive ? "fr-glass-circle-shell--active" : ""}`}>
             <button type="button" className="fr-circle-btn" data-active={interactive ? "true" : "false"} onClick={onToggleInteractive} title="Interact Mode (I) — Off by default so dragging pans" aria-label="Toggle Interact Mode">
               <InteractModeIcon />
             </button>
-          </GlassSurface>
-        </GlassGroup>
+          </FrostedSurface>
+        </div>
 
         <ZoomMenuControl
           zoomStore={zoomStore}
-          backdropRef={backdropRef}
           onZoomIn={onZoomIn}
           onZoomOut={onZoomOut}
           onZoomReset={onZoomReset}
           onZoomToFit={onZoomToFit}
         />
 
-        <GlassSurface width={34} height={34} borderRadius={17} tint="auto" tintOpacity={0.34} frost={10} refraction={1} depth={18} shine={1} shadow={0.55} elasticity={0.9} intro={false} backdrop={backdropRef} className="fr-glass-circle-shell">
+        <FrostedSurface width={34} height={34} borderRadius={17} className="fr-glass-circle-shell">
           <button type="button" className="fr-circle-btn" onClick={onZoomToFit} title="Zoom to Fit (⌘1)" aria-label="Zoom to Fit">
             <FitToolbarIcon />
           </button>
-        </GlassSurface>
+        </FrostedSurface>
       </div>
     </header>
   );

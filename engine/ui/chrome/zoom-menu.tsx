@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement } from "react";
 import {
   ActualSizeIcon,
   FitViewIcon,
@@ -18,14 +18,12 @@ export interface ZoomStore {
 
 export function ZoomMenuControl({
   zoomStore,
-  backdropRef,
   onZoomIn,
   onZoomOut,
   onZoomReset,
   onZoomToFit,
 }: {
   zoomStore: ZoomStore;
-  backdropRef: RefObject<HTMLElement | null>;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
@@ -91,7 +89,6 @@ export function ZoomMenuControl({
       menuOffsetY={42}
       open={zoomMenuOpen}
       onOpenChange={setZoomMenuOpen}
-      backdropRef={backdropRef}
       entries={zoomEntries}
       triggerLabel={
         <span className="fr-zoom-trigger-content">

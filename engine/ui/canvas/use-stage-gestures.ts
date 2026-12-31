@@ -3,6 +3,7 @@ import type { MutableRefObject, RefObject } from "react";
 import type { ViewportSnapshot } from "../types.ts";
 import { clampZoom, computeZoomTarget, hitTestFrameAt } from "./stage-camera.ts";
 import type { FrameHitTarget } from "./stage-camera.ts";
+import { normalizeWheel } from "./normalize-wheel.ts";
 
 interface StageGestureOptions {
   viewportRef: RefObject<HTMLDivElement | null>;
@@ -17,8 +18,7 @@ interface StageGestureOptions {
     onFrameContextMenu?: (hit: FrameHitTarget) => void;
   }>;
   cancelAnimations: () => void;
-  applyCameraToDom: (snapPixels?: boolean) => void;
-  zoomToPoint: (targetZoom: number, clientX?: number, clientY?: number, animated?: boolean) => void;
+  scheduleCameraFlush: () => void;
   startSpringLoop: () => void;
 }
 
@@ -32,8 +32,7 @@ export function useStageGestures({
   animRafRef,
   callbacksRef,
   cancelAnimations,
-  applyCameraToDom,
-  zoomToPoint,
+  scheduleCameraFlush,
   startSpringLoop,
 }: StageGestureOptions): void {
   useEffect(() => {
@@ -84,14 +83,14 @@ export function useStageGestures({
       cameraRef.current.y += event.clientY - lastClientY;
       lastClientX = event.clientX;
       lastClientY = event.clientY;
-      applyCameraToDom(false);
+      scheduleCameraFlush();
     };
 
     const handlePointerEnd = (event: PointerEvent) => {
       if (activePointerId !== event.pointerId) return;
       activePointerId = null;
       delete viewport.dataset.panning;
-      applyCameraToDom(true);
+      scheduleCameraFlush();
       if (viewport.hasPointerCapture(event.pointerId)) {
         viewport.releasePointerCapture(event.pointerId);
       }
@@ -100,34 +99,44 @@ export function useStageGestures({
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       hasUserAdjustedRef.current = true;
-      if (event.ctrlKey || event.metaKey) {
-        const isTrackpadPinch = event.ctrlKey && !event.metaKey && Math.abs(event.deltaY) < 40;
-        if (isTrackpadPinch) {
-          cancelAnimations();
-          zoomToPoint(
-            cameraRef.current.zoom * Math.exp(-event.deltaY * 0.012),
-            event.clientX,
-            event.clientY,
-            false,
-          );
-          return;
-        }
-        const base = targetRef.current ?? { ...cameraRef.current };
-        const rawDelta = event.deltaMode === 1 ? event.deltaY * 18 : event.deltaY;
-        const clamped = Math.max(-65, Math.min(65, rawDelta));
-        const nextZoom = clampZoom(base.zoom * Math.exp(-clamped * 0.0028));
-        targetRef.current = computeZoomTarget(base, nextZoom, event.clientX, event.clientY);
+      const wheel = normalizeWheel(event);
+
+      if (wheel.kind === "zoom") {
+        if (wheel.zoomFactor === 1) return;
         if (animRafRef.current !== null) {
           cancelAnimationFrame(animRafRef.current);
           animRafRef.current = null;
         }
+        if (!wheel.isDiscreteMouseWheel) {
+          // Trackpad pinch, Magic Mouse, and smooth Cmd+scroll: direct 1:1 response
+          // with zero spring lag (matches tldraw / Figma / Paper).
+          targetRef.current = null;
+          cameraRef.current = computeZoomTarget(
+            cameraRef.current,
+            cameraRef.current.zoom * wheel.zoomFactor,
+            event.clientX,
+            event.clientY,
+          );
+          scheduleCameraFlush();
+          return;
+        }
+        // Notched mouse wheel: short crisp ease toward ±10% target step.
+        const base = targetRef.current ?? { ...cameraRef.current };
+        const nextZoom = clampZoom(base.zoom * wheel.zoomFactor);
+        targetRef.current = computeZoomTarget(base, nextZoom, event.clientX, event.clientY);
         startSpringLoop();
         return;
       }
-      cancelAnimations();
-      cameraRef.current.x -= event.deltaX;
-      cameraRef.current.y -= event.deltaY;
-      applyCameraToDom(false);
+
+      if (wheel.panX === 0 && wheel.panY === 0) return;
+      if (animRafRef.current !== null) {
+        cancelAnimationFrame(animRafRef.current);
+        animRafRef.current = null;
+      }
+      targetRef.current = null;
+      cameraRef.current.x += wheel.panX;
+      cameraRef.current.y += wheel.panY;
+      scheduleCameraFlush();
     };
 
     const handleContextMenu = (event: MouseEvent) => {

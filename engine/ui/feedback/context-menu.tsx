@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import type { ReactElement, RefObject } from "react";
-import GlassSurface from "../vendor/react-bits/glass-surface.tsx";
+import type { ReactElement } from "react";
+import { FrostedSurface } from "../chrome/frosted-surface.tsx";
 
 export interface FrameContextMenuState {
   clientX: number;
@@ -16,7 +16,6 @@ export interface FrameContextMenuState {
 interface FrameContextMenuProps {
   menu: FrameContextMenuState;
   isDesktop: boolean;
-  backdropRef: RefObject<HTMLElement | null>;
   onAddNote: () => void;
   onCopyRef: () => void;
   onCopyPng: () => void;
@@ -76,7 +75,6 @@ function CopyPngMenuIcon(): ReactElement {
 export function FrameContextMenu({
   menu,
   isDesktop,
-  backdropRef,
   onAddNote,
   onCopyRef,
   onCopyPng,
@@ -113,20 +111,10 @@ export function FrameContextMenu({
       style={{ left, top }}
       role="menu"
     >
-      <GlassSurface
+      <FrostedSurface
+        variant="panel"
         width={menuW}
-        height="auto"
         borderRadius={16}
-        tint="auto"
-        tintOpacity={0.74}
-        frost={12}
-        refraction={1}
-        depth={18}
-        shine={1}
-        shadow={0.65}
-        interactive={false}
-        intro={false}
-        backdrop={backdropRef}
         className="fr-popover-glass"
       >
         <div className="fr-context-menu-inner">
@@ -182,7 +170,7 @@ export function FrameContextMenu({
             </button>
           ) : null}
         </div>
-      </GlassSurface>
+      </FrostedSurface>
     </div>
   );
 }

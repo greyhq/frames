@@ -39,7 +39,6 @@ export function FramesApp({
   onRequestPage,
 }: FramesAppProps): ReactElement {
   const stageHandleRef = useRef<InfiniteStageHandle | null>(null);
-  const backdropRef = useRef<HTMLDivElement | null>(null);
 
   const captureParams = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -202,7 +201,7 @@ export function FramesApp({
 
   return (
     <div className="fr-shell" data-canvas-tone={canvasTone}>
-      <div ref={backdropRef} className="fr-canvas-backdrop" data-canvas-tone={canvasTone}>
+      <div className="fr-canvas-backdrop" data-canvas-tone={canvasTone}>
         {showStage ? (
           <InfiniteStage
             interactive={interactive}
@@ -234,7 +233,6 @@ export function FramesApp({
         feedbackCopied={fb.feedbackCopied}
         zoomStore={zoomStore}
         updateStatus={updateStatus}
-        backdropRef={backdropRef}
         onSetPageMenuOpen={setPageMenuOpen}
         onSelectPage={setSelectedPageId}
         onChangeTheme={setThemeMode}
@@ -256,7 +254,6 @@ export function FramesApp({
         <FrameContextMenu
           menu={fb.contextMenu}
           isDesktop={window.framesDesktop?.isDesktop === true}
-          backdropRef={backdropRef}
           onAddNote={() => fb.addNoteAtHit(fb.contextMenu!)}
           onCopyRef={() => fb.handleFrameMetaClick(fb.contextMenu!)}
           onCopyPng={() =>
@@ -272,7 +269,6 @@ export function FramesApp({
           noteNumber={fb.editingNoteNumber}
           anchorX={fb.editingNote.anchorX}
           anchorY={fb.editingNote.anchorY}
-          backdropRef={backdropRef}
           onSave={fb.handleSaveNote}
           onDelete={fb.handleDeleteNote}
           onClose={() => fb.setEditingNote(null)}
@@ -280,13 +276,13 @@ export function FramesApp({
       ) : null}
 
       {fb.toastMessage ? (
-        <FeedbackToast message={fb.toastMessage} backdropRef={backdropRef} />
+        <FeedbackToast message={fb.toastMessage} />
       ) : null}
 
       {activePage?.compileError ? (
-        <CompileErrorOverlay error={activePage.compileError} backdropRef={backdropRef} />
+        <CompileErrorOverlay error={activePage.compileError} />
       ) : activePage?.loaded === false ? null : !activePage || activeFrames.length === 0 ? (
-        <EmptyCanvasOverlay project={project} backdropRef={backdropRef} />
+        <EmptyCanvasOverlay project={project} />
       ) : null}
     </div>
   );

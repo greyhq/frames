@@ -1,6 +1,6 @@
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement } from "react";
 import type { PageCompileError, ProjectInfo } from "../types.ts";
-import GlassSurface from "../vendor/react-bits/glass-surface.tsx";
+import { FrostedSurface } from "../chrome/frosted-surface.tsx";
 
 const SAMPLE_SNIPPET = `// .frames/hero-exploration.tsx
 import { Button } from "@workspace/ui/components/button";
@@ -23,27 +23,15 @@ export const frames = [
 
 export function CompileErrorOverlay({
   error,
-  backdropRef,
 }: {
   error: PageCompileError;
-  backdropRef: RefObject<HTMLElement | null>;
 }): ReactElement {
   return (
     <div className="fr-empty">
-      <GlassSurface
+      <FrostedSurface
+        variant="panel"
         width={620}
-        height="auto"
         borderRadius={22}
-        tint="auto"
-        tintOpacity={0.78}
-        frost={12}
-        refraction={1}
-        depth={20}
-        shine={1}
-        shadow={0.65}
-        interactive={false}
-        intro={false}
-        backdrop={backdropRef}
         className="fr-empty-glass"
       >
         <div className="fr-compile-error-card">
@@ -64,34 +52,22 @@ export function CompileErrorOverlay({
             Save a fix to recover automatically — other pages remain available in the switcher.
           </p>
         </div>
-      </GlassSurface>
+      </FrostedSurface>
     </div>
   );
 }
 
 export function EmptyCanvasOverlay({
   project,
-  backdropRef,
 }: {
   project: ProjectInfo;
-  backdropRef: RefObject<HTMLElement | null>;
 }): ReactElement {
   return (
     <div className="fr-empty">
-      <GlassSurface
+      <FrostedSurface
+        variant="panel"
         width={520}
-        height="auto"
         borderRadius={22}
-        tint="auto"
-        tintOpacity={0.65}
-        frost={12}
-        refraction={1}
-        depth={20}
-        shine={1}
-        shadow={0.6}
-        interactive={false}
-        intro={false}
-        backdrop={backdropRef}
         className="fr-empty-glass"
       >
         <div className="fr-empty-card">
@@ -102,7 +78,7 @@ export function EmptyCanvasOverlay({
           </p>
           <pre className="fr-empty-code">{SAMPLE_SNIPPET}</pre>
         </div>
-      </GlassSurface>
+      </FrostedSurface>
     </div>
   );
 }

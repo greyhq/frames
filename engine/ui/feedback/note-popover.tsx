@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactElement, RefObject } from "react";
-import GlassSurface from "../vendor/react-bits/glass-surface.tsx";
+import type { ReactElement } from "react";
+import { FrostedSurface } from "../chrome/frosted-surface.tsx";
 import type { ReviewNote } from "./feedback.ts";
 
 interface NoteComposerPopoverProps {
@@ -8,7 +8,6 @@ interface NoteComposerPopoverProps {
   noteNumber: number;
   anchorX: number;
   anchorY: number;
-  backdropRef: RefObject<HTMLElement | null>;
   onSave: (noteId: string, text: string) => void;
   onDelete: (noteId: string) => void;
   onClose: () => void;
@@ -19,7 +18,6 @@ export function NoteComposerPopover({
   noteNumber,
   anchorX,
   anchorY,
-  backdropRef,
   onSave,
   onDelete,
   onClose,
@@ -73,20 +71,10 @@ export function NoteComposerPopover({
       className="fr-note-popover-anchor"
       style={{ left, top }}
     >
-      <GlassSurface
+      <FrostedSurface
+        variant="panel"
         width={popW}
-        height="auto"
         borderRadius={18}
-        tint="auto"
-        tintOpacity={0.76}
-        frost={12}
-        refraction={1}
-        depth={18}
-        shine={1}
-        shadow={0.65}
-        interactive={false}
-        intro={false}
-        backdrop={backdropRef}
         className="fr-popover-glass"
       >
         <div className="fr-note-popover-inner">
@@ -138,38 +126,26 @@ export function NoteComposerPopover({
             </button>
           </div>
         </div>
-      </GlassSurface>
+      </FrostedSurface>
     </div>
   );
 }
 
 export function FeedbackToast({
   message,
-  backdropRef,
 }: {
   message: string;
-  backdropRef: RefObject<HTMLElement | null>;
 }): ReactElement {
   return (
     <div className="fr-toast-anchor" role="status" aria-live="polite">
-      <GlassSurface
-        width="auto"
+      <FrostedSurface
+        variant="pill"
         height={34}
         borderRadius={17}
-        tint="auto"
-        tintOpacity={0.72}
-        frost={10}
-        refraction={1}
-        depth={16}
-        shine={1}
-        shadow={0.55}
-        interactive={false}
-        intro={false}
-        backdrop={backdropRef}
         className="fr-toast-glass"
       >
         <span className="fr-toast-text">{message}</span>
-      </GlassSurface>
+      </FrostedSurface>
     </div>
   );
 }

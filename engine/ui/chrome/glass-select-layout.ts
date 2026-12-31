@@ -29,7 +29,6 @@ export interface GlassSelectProps {
   emptyText?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  backdropRef: RefObject<HTMLElement | null>;
   merge?: number;
   menuOffsetY?: number;
   role?: "listbox" | "menu";

@@ -14,7 +14,6 @@ import {
   useReducedMotion,
   useTransform,
 } from "motion/react";
-import GlassSurface from "../vendor/react-bits/glass-surface.tsx";
 import {
   DIP,
   DUCK,
@@ -46,7 +45,7 @@ import type {
   GlassSelectProps,
   PressState,
 } from "./glass-select-layout.ts";
-import { GlassSelectRows, Melted, Rounded } from "./glass-select-parts.tsx";
+import { GlassSelectRows } from "./glass-select-parts.tsx";
 
 export type { GlassSelectEntry, GlassSelectProps };
 
@@ -62,8 +61,6 @@ export function GlassSelect({
   emptyText = "No items",
   open: controlledOpen,
   onOpenChange,
-  backdropRef,
-  merge = 20,
   menuOffsetY = 0,
   role = "listbox",
   showCheckmark = false,
@@ -100,7 +97,6 @@ export function GlassSelect({
   const dip = useMotionValue(0);
   const hop = useMotionValue(0);
   const fog = useMotionValue(0);
-  const radius = useMotionValue(isOpen ? ROUND : deep / 2);
   const lightY = useSteadySpring(layout.items[0]?.top ?? PAD, SLIDE);
   const wideVal = useMotionValue(wide);
   const deepVal = useMotionValue(deep);
@@ -143,7 +139,6 @@ export function GlassSelect({
   const listShown = useTransform(grown, (v) => clamp01(v) ** 1.6);
   const listScale = useTransform(menuW, (w) => w / menuRef.current);
   const listMist = useTransform([listShown, fog, listScale], mistOf);
-  const blend = useTransform(grown, (v) => merge * clamp01(Math.min(v / 0.25, (1 - v) / 0.15)));
 
   useMotionValueEvent(grown, "change", (v) => {
     setCovered(v > 0.9);
@@ -160,9 +155,6 @@ export function GlassSelect({
       hop.stop();
       hop.set(0);
       animate(dip, ...swing(DIP, soft));
-      radius.stop();
-      if (grown.get() < 0.05) radius.set(deepRef.current / 2);
-      animate(radius, ROUND, { delay: 0.14, duration: 0.14, ease: [0.3, 0, 0.4, 1] });
     } else if (!isOpen && openedRef.current) {
       openedRef.current = false;
       pressRef.current = null;
@@ -172,10 +164,8 @@ export function GlassSelect({
       animate(fog, ...HAZE);
       animate(dip, ...swing(DUCK, Math.min(soft, 1)));
       animate(hop, ...swing(HOP, soft));
-      radius.stop();
-      animate(radius, deepRef.current / 2, { duration: 0.2, ease: "linear" });
     }
-  }, [dip, fog, girth, grown, hop, isOpen, radius, soft]);
+  }, [dip, fog, girth, grown, hop, isOpen, soft]);
 
   useEffect(() => {
     if (isOpen) listRef.current?.focus({ preventScroll: true });
@@ -198,77 +188,77 @@ export function GlassSelect({
 
   return (
     <div className={`fr-glass-select-slot fr-glass-select-slot--${align}`} style={{ width: wide, height: TALL }}>
-      <Melted
-        groupRef={groupRef}
-        frost={10}
-        refraction={1}
-        depth={18}
-        shine={1}
-        shadow={0.58}
-        blend={blend}
-        backdrop={backdropRef}
+      <div
+        ref={groupRef}
         className={`fr-glass-select fr-glass-select--${align}`}
         style={{ width: menu, height: TALL }}
       >
-        <motion.div className="fr-glass-select-piece" style={{ x: buttonX, y: buttonY, width: buttonWidth, height: buttonHeight }}>
-          <GlassSurface width="100%" height="100%" borderRadius={TALL / 2} tint="auto" tintOpacity={0.34} elasticity={0.8} bare={!detached && covered} intro={false} className="fr-glass-pill-shell">
-            <button
-              ref={triggerRef}
-              type="button"
-              className={`fr-glass-select-trigger ${triggerClassName}`}
-              data-open={isOpen ? "true" : "false"}
-              aria-haspopup={role}
-              aria-expanded={isOpen}
-              aria-controls={isOpen ? id : undefined}
-              aria-label={triggerAriaLabel}
-              title={triggerTitle}
-              tabIndex={!detached && isOpen ? -1 : 0}
-              onPointerDown={(e) => {
-                if (detached && isOpen && !e.button) return hide(false);
-                onTriggerPointerDown(e);
-              }}
-              onKeyDown={onTriggerKeyDown}
-              onClick={(e) => { if (!e.detail) isOpen ? hide(true) : show(true); }}
-            >
-              <motion.span className="fr-glass-select-label" style={{ width: wide, height: TALL, x: "-50%", y: "-50%", scale: labelScale, opacity: labelShown, filter: labelMist }}>
-                {triggerLabel}
-              </motion.span>
-            </button>
-          </GlassSurface>
+        <motion.div
+          className={`fr-glass-select-piece ${!detached && covered ? "" : "fr-frosted fr-glass-pill-shell"}`}
+          data-variant="pill"
+          data-tone="neutral"
+          style={{ x: buttonX, y: buttonY, width: buttonWidth, height: buttonHeight, borderRadius: TALL / 2 }}
+        >
+          <button
+            ref={triggerRef}
+            type="button"
+            className={`fr-glass-select-trigger ${triggerClassName}`}
+            data-open={isOpen ? "true" : "false"}
+            aria-haspopup={role}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? id : undefined}
+            aria-label={triggerAriaLabel}
+            title={triggerTitle}
+            tabIndex={!detached && isOpen ? -1 : 0}
+            onPointerDown={(e) => {
+              if (detached && isOpen && !e.button) return hide(false);
+              onTriggerPointerDown(e);
+            }}
+            onKeyDown={onTriggerKeyDown}
+            onClick={(e) => { if (!e.detail) isOpen ? hide(true) : show(true); }}
+          >
+            <motion.span className="fr-glass-select-label" style={{ width: wide, height: TALL, x: "-50%", y: "-50%", scale: labelScale, opacity: labelShown, filter: labelMist }}>
+              {triggerLabel}
+            </motion.span>
+          </button>
         </motion.div>
 
         {mounted ? (
-          <motion.div className="fr-glass-select-piece fr-glass-select-piece--menu" style={{ x: menuX, y: menuY, width: menuW, height: menuH, zIndex: 2 }} inert={isOpen ? undefined : true}>
-            <Rounded width="100%" height="100%" radius={radius} tint="auto" tintOpacity={0.68} elasticity={0.35} interactive={false} intro={false} className="fr-popover-glass">
-              <div className="fr-glass-select-clip">
-                <motion.div
-                  ref={listRef}
+          <motion.div
+            className="fr-glass-select-piece fr-glass-select-piece--menu fr-frosted fr-popover-glass"
+            data-variant="panel"
+            data-tone="neutral"
+            style={{ x: menuX, y: menuY, width: menuW, height: menuH, borderRadius: ROUND, zIndex: 2 }}
+            inert={isOpen ? undefined : true}
+          >
+            <div className="fr-glass-select-clip">
+              <motion.div
+                ref={listRef}
+                id={id}
+                className="fr-glass-select-list"
+                role={role}
+                aria-label={triggerAriaLabel}
+                aria-activedescendant={activeIndex < 0 ? undefined : `${id}-${activeIndex}`}
+                tabIndex={-1}
+                style={{ width: menu, height: deep, scale: listScale, opacity: listShown, filter: listMist }}
+                onPointerDown={onRowPointerDown}
+                onKeyDown={onListKeyDown}
+              >
+                <motion.span className="fr-glass-select-light" style={{ y: lightY, width: menu - 14, height: ROW_H }} data-on={activeIndex >= 0 ? "true" : undefined} />
+                <GlassSelectRows
                   id={id}
-                  className="fr-glass-select-list"
+                  entries={entries}
+                  layout={layout}
+                  emptyText={emptyText}
                   role={role}
-                  aria-label={triggerAriaLabel}
-                  aria-activedescendant={activeIndex < 0 ? undefined : `${id}-${activeIndex}`}
-                  tabIndex={-1}
-                  style={{ width: menu, height: deep, scale: listScale, opacity: listShown, filter: listMist }}
-                  onPointerDown={onRowPointerDown}
-                  onKeyDown={onListKeyDown}
-                >
-                  <motion.span className="fr-glass-select-light" style={{ y: lightY, width: menu - 14, height: ROW_H }} data-on={activeIndex >= 0 ? "true" : undefined} />
-                  <GlassSelectRows
-                    id={id}
-                    entries={entries}
-                    layout={layout}
-                    emptyText={emptyText}
-                    role={role}
-                    showCheckmark={showCheckmark}
-                    onChoose={choose}
-                  />
-                </motion.div>
-              </div>
-            </Rounded>
+                  showCheckmark={showCheckmark}
+                  onChoose={choose}
+                />
+              </motion.div>
+            </div>
           </motion.div>
         ) : null}
-      </Melted>
+      </div>
     </div>
   );
 }

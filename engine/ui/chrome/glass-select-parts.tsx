@@ -1,60 +1,6 @@
-import { useState } from "react";
-import type { ReactElement, ReactNode, RefObject } from "react";
-import { useMotionValueEvent } from "motion/react";
-import type { MotionValue } from "motion/react";
-import GlassSurface, { GlassGroup } from "../vendor/react-bits/glass-surface.tsx";
-import type { GlassMaterialProps } from "../vendor/react-bits/glass-surface.tsx";
+import type { ReactElement } from "react";
 import { PAD, ROW_H, SEP_H } from "./glass-select-motion.ts";
 import type { GlassSelectEntry, SelectLayout } from "./glass-select-layout.ts";
-
-export function Rounded({
-  radius,
-  children,
-  ...props
-}: GlassMaterialProps & {
-  radius: MotionValue<number>;
-  width?: number | string;
-  height?: number | string;
-  tint?: string;
-  tintOpacity?: number;
-  elasticity?: number;
-  interactive?: boolean;
-  adaptive?: boolean;
-  intro?: boolean;
-  backdrop?: RefObject<HTMLElement | null>;
-  className?: string;
-  children: ReactNode;
-}): ReactElement {
-  const [corner, setCorner] = useState(() => radius.get());
-  useMotionValueEvent(radius, "change", (v) => setCorner(Math.round(v * 2) / 2));
-  return (
-    <GlassSurface {...props} borderRadius={corner}>
-      {children}
-    </GlassSurface>
-  );
-}
-
-export function Melted({
-  blend,
-  groupRef,
-  children,
-  ...props
-}: GlassMaterialProps & {
-  blend: MotionValue<number>;
-  backdrop?: RefObject<HTMLElement | null>;
-  className?: string;
-  style?: React.CSSProperties;
-  groupRef: RefObject<HTMLDivElement | null>;
-  children: ReactNode;
-}): ReactElement {
-  const [merge, setMerge] = useState(() => blend.get());
-  useMotionValueEvent(blend, "change", (v) => setMerge(Math.round(v * 10) / 10));
-  return (
-    <GlassGroup ref={groupRef} {...props} merge={merge}>
-      {children}
-    </GlassGroup>
-  );
-}
 
 export function GlassSelectRows({
   id,
