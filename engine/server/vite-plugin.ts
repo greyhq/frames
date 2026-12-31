@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
+import { resolveFramesConfig } from "./config.ts";
 import type { ResolvedFramesConfig } from "./config.ts";
 import type { LiveActivityEntry } from "../ui/types.ts";
 import {
@@ -11,6 +12,7 @@ import {
 import {
   handleCompileErrorRoute,
   handleSyncManifestRoute,
+  invalidateModuleTree,
 } from "./plugin-routes.ts";
 import {
   compileProjectCss,
@@ -42,29 +44,34 @@ function readActivityFile(activityPath: string): LiveActivityEntry[] {
   }
 }
 
-export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
-  const resolvedProjectCssId = path.join(config.projectRoot, "__frames_project__.css");
-  const activityPath = path.join(config.framesDir, ACTIVITY_FILENAME);
-  let server: ViteDevServer | null = null;
-  let transientEntries: LiveActivityEntry[] = [];
+export function framesVitePlugin(initialConfig: ResolvedFramesConfig): Plugin {
   const perfEnabled = process.env.FRAMES_PERF === "1";
   const cssCompiles: CssCompileStats[] = [];
+  const state = {
+    config: initialConfig,
+    lastCssCacheKey: "",
+    fileRevisions: new Map<string, number>(),
+    knownFileSigs: new Map<string, string>(),
+    helperRevision: 0,
+    onCssStats: perfEnabled ? (stats: CssCompileStats) => { cssCompiles.push(stats); } : undefined,
+  };
+  const resolvedProjectCssId = path.join(initialConfig.projectRoot, "__frames_project__.css");
+  const activityPath = path.join(initialConfig.framesDir, ACTIVITY_FILENAME);
+  const configPath = path.join(initialConfig.framesDir, "config.json");
+  let server: ViteDevServer | null = null;
+  let transientEntries: LiveActivityEntry[] = [];
   const httpTimings: Array<{ url: string; ms: number; status: number }> = [];
-  let lastCssCacheKey = "";
-  const fileRevisions = new Map<string, number>();
-  const knownFileSigs = new Map<string, string>();
-  let helperRevision = 0;
   let pendingUpdateTimer: ReturnType<typeof setTimeout> | null = null;
-  const framesDirPrefix = config.framesDir.endsWith(path.sep)
-    ? config.framesDir
-    : config.framesDir + path.sep;
+  const framesDirPrefix = initialConfig.framesDir.endsWith(path.sep)
+    ? initialConfig.framesDir
+    : initialConfig.framesDir + path.sep;
 
   const isInsideFramesDir = (absPath: string) =>
-    absPath === config.framesDir || absPath.startsWith(framesDirPrefix);
+    absPath === state.config.framesDir || absPath.startsWith(framesDirPrefix);
 
   function isPageFile(absPath: string): string | null {
     if (!isInsideFramesDir(absPath) || !/\.(tsx|jsx)$/.test(absPath)) return null;
-    const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
+    const relPath = path.relative(state.config.framesDir, absPath).split(path.sep).join("/");
     if (relPath.split("/").some((seg) => seg.startsWith("_") || seg.startsWith("."))) {
       return null;
     }
@@ -73,7 +80,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
   function isHelperFile(absPath: string): boolean {
     if (!isInsideFramesDir(absPath) || !/\.(tsx|jsx|ts|js)$/.test(absPath)) return false;
-    const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");
+    const relPath = path.relative(state.config.framesDir, absPath).split(path.sep).join("/");
     return relPath.split("/").some((seg) => seg.startsWith("_"));
   }
 
@@ -111,11 +118,11 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
   async function flushLiveUpdate() {
     if (!server) return;
-    const nextCssKey = computeProjectCssCacheKey(config);
-    if (nextCssKey !== lastCssCacheKey) {
+    const nextCssKey = computeProjectCssCacheKey(state.config);
+    if (nextCssKey !== state.lastCssCacheKey) {
       try {
-        lastCssCacheKey = nextCssKey;
-        const css = await compileProjectCss(config, resolvedProjectCssId, (stats) => {
+        state.lastCssCacheKey = nextCssKey;
+        const css = await compileProjectCss(state.config, resolvedProjectCssId, (stats) => {
           if (perfEnabled) cssCompiles.push(stats);
         });
         const cssMod = server.moduleGraph.getModuleById(resolvedProjectCssId);
@@ -129,7 +136,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
     const manifestMod = server.moduleGraph.getModuleById(RESOLVED_MANIFEST_ID);
     if (manifestMod) server.moduleGraph.invalidateModule(manifestMod);
 
-    const specs = buildManifestSpecs(config, fileRevisions, helperRevision, knownFileSigs);
+    const specs = buildManifestSpecs(state.config, state.fileRevisions, state.helperRevision, state.knownFileSigs);
     server.ws.send({ type: "custom", event: "frames:pages-update", data: specs });
   }
 
@@ -150,11 +157,17 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
         broadcastActivities();
         return [];
       }
+      if (ctx.file === configPath) {
+        state.config = resolveFramesConfig(state.config.projectRoot);
+        scheduleLiveUpdate();
+        return [];
+      }
       if (!isInsideFramesDir(ctx.file)) return;
       if (/\.(tsx|jsx|ts|js)$/.test(ctx.file)) {
-        for (const mod of ctx.modules) ctx.server.moduleGraph.invalidateModule(mod);
-        fileRevisions.set(ctx.file, (fileRevisions.get(ctx.file) ?? 0) + 1);
-        if (isHelperFile(ctx.file)) helperRevision += 1;
+        const now = Date.now();
+        for (const mod of ctx.modules) invalidateModuleTree(ctx.server, mod, now);
+        state.fileRevisions.set(ctx.file, (state.fileRevisions.get(ctx.file) ?? 0) + 1);
+        if (isHelperFile(ctx.file)) state.helperRevision += 1;
         const pageId = isPageFile(ctx.file);
         if (pageId) markAutoPageEditing(pageId);
         scheduleLiveUpdate();
@@ -171,7 +184,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
     configureServer(devServer) {
       server = devServer;
-      devServer.watcher.add(config.framesDir);
+      devServer.watcher.add(state.config.framesDir);
       devServer.watcher.add(activityPath);
 
       devServer.middlewares.use("/__frames/activity", (_req, res) => {
@@ -180,19 +193,11 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
       });
 
       devServer.middlewares.use("/__frames/compile-error", (req, res) => {
-        void handleCompileErrorRoute(req, res, devServer, config, framesDirPrefix);
+        void handleCompileErrorRoute(req, res, devServer, state.config, framesDirPrefix);
       });
 
       devServer.middlewares.use("/__frames/sync-manifest", (_req, res) => {
-        void handleSyncManifestRoute(res, devServer, config, resolvedProjectCssId, {
-          lastCssCacheKey,
-          fileRevisions,
-          knownFileSigs,
-          helperRevision,
-          onCssStats: perfEnabled ? (stats) => cssCompiles.push(stats) : undefined,
-        }).then((nextKey) => {
-          lastCssCacheKey = nextKey;
-        });
+        void handleSyncManifestRoute(res, devServer, resolvedProjectCssId, state);
       });
 
       if (perfEnabled) {
@@ -218,9 +223,14 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
       const handleStructuralFsEvent = (changedPath: string) => {
         if (changedPath === activityPath) return broadcastActivities();
+        if (changedPath === configPath) {
+          state.config = resolveFramesConfig(state.config.projectRoot);
+          scheduleLiveUpdate();
+          return;
+        }
         if (!isInsideFramesDir(changedPath) || !/\.(tsx|jsx|ts|js)$/.test(changedPath)) return;
-        fileRevisions.set(changedPath, (fileRevisions.get(changedPath) ?? 0) + 1);
-        if (isHelperFile(changedPath)) helperRevision += 1;
+        state.fileRevisions.set(changedPath, (state.fileRevisions.get(changedPath) ?? 0) + 1);
+        if (isHelperFile(changedPath)) state.helperRevision += 1;
         const pageId = isPageFile(changedPath);
         if (pageId && fs.existsSync(changedPath)) markAutoPageEditing(pageId);
         scheduleLiveUpdate();
@@ -235,7 +245,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
       if (id === VIRTUAL_PROJECT_CSS_ID) return resolvedProjectCssId;
       if (
         importer &&
-        importer.startsWith(config.projectRoot) &&
+        importer.startsWith(state.config.projectRoot) &&
         !id.startsWith(".") &&
         !id.startsWith("/") &&
         !id.startsWith("\0") &&
@@ -247,7 +257,7 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
       ) {
         const direct = await this.resolve(id, importer, { ...options, skipSelf: true });
         if (direct) return direct;
-        const resolveBaseFile = path.join(config.resolveFrom, "package.json");
+        const resolveBaseFile = path.join(state.config.resolveFrom, "package.json");
         if (fs.existsSync(resolveBaseFile)) {
           const fromResolveDir = await this.resolve(id, resolveBaseFile, {
             ...options,
@@ -267,11 +277,16 @@ export function framesVitePlugin(config: ResolvedFramesConfig): Plugin {
 
     async load(id) {
       if (id === RESOLVED_MANIFEST_ID) {
-        return generateManifestModule(config, fileRevisions, helperRevision, knownFileSigs);
+        return generateManifestModule(
+          state.config,
+          state.fileRevisions,
+          state.helperRevision,
+          state.knownFileSigs,
+        );
       }
       if (id === resolvedProjectCssId) {
-        lastCssCacheKey = computeProjectCssCacheKey(config);
-        return await compileProjectCss(config, resolvedProjectCssId, (stats) => {
+        state.lastCssCacheKey = computeProjectCssCacheKey(state.config);
+        return await compileProjectCss(state.config, resolvedProjectCssId, (stats) => {
           if (perfEnabled) cssCompiles.push(stats);
         });
       }

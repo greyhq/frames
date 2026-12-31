@@ -160,8 +160,6 @@ export async function startFramesServer(
   const actualPort = address && typeof address === "object" ? address.port : port;
   const url = `http://127.0.0.1:${actualPort}`;
 
-  void server.warmupRequest("/@id/__x00__virtual:frames-manifest");
-
   return {
     server,
     url,

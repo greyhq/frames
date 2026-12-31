@@ -69,9 +69,33 @@ function extractTailwindTokenDigest(filePath: string): string {
   }
 }
 
+export function rewriteRelativeCssUrls(css: string, baseDir: string): string {
+  return css.replace(
+    /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)/g,
+    (full, dbl: string | undefined, sgl: string | undefined, bare: string | undefined) => {
+      const raw = (dbl ?? sgl ?? bare ?? "").trim();
+      if (
+        !raw ||
+        raw.startsWith("/") ||
+        raw.startsWith("#") ||
+        /^(?:data:|https?:|blob:|about:)/i.test(raw)
+      ) {
+        return full;
+      }
+      const suffixMatch = raw.match(/([?#].*)$/);
+      const suffix = suffixMatch ? suffixMatch[1] : "";
+      const pathname = suffix ? raw.slice(0, -suffix.length) : raw;
+      if (!pathname) return full;
+      const absPath = path.resolve(baseDir, pathname);
+      if (!fs.existsSync(absPath)) return full;
+      return `url("/@fs${absPath.split(path.sep).join("/")}${suffix}")`;
+    },
+  );
+}
+
 export function computeProjectCssCacheKey(config: ResolvedFramesConfig): string {
   const hash = crypto.createHash("sha1");
-  hash.update("frames-css-v2\n");
+  hash.update("frames-css-v3\n");
   hash.update(config.projectRoot + "\n");
   hash.update(config.tailwindSources.join(",") + "\n");
 
@@ -165,12 +189,15 @@ export async function compileProjectCss(
       base: config.framesDir,
     }),
   ]).process(rawCss, { from: resolvedProjectCssId });
+  // Rewrite relative asset URLs (e.g. @font-face .woff2) to /@fs/ so live CSS pushes
+  // injected directly into <style> resolve identically to initial Vite-transformed loads.
+  const finalCss = rewriteRelativeCssUrls(result.css, path.dirname(resolvedProjectCssId));
 
   try {
     fs.mkdirSync(path.dirname(cachePath), { recursive: true });
     fs.writeFileSync(
       cachePath,
-      JSON.stringify({ key: cacheKey, css: result.css }),
+      JSON.stringify({ key: cacheKey, css: finalCss }),
     );
   } catch {
     // non-fatal if tmp cache cannot be written
@@ -179,7 +206,7 @@ export async function compileProjectCss(
   onStats?.({
     ms: Number((performance.now() - t0).toFixed(2)),
     cacheHit: false,
-    bytes: result.css.length,
+    bytes: finalCss.length,
   });
-  return result.css;
+  return finalCss;
 }

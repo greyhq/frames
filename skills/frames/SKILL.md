@@ -24,6 +24,7 @@ Use Frames to sketch and compare UI variations with a repository's real componen
 3. **Start from real components — don't invent mock shells:**
    - Import real primitives from the repo (`uiComponents` returned by `frames context`) and mirror or import the real parent card/layout shell before drawing inside it.
    - Put reusable exploration building blocks and mock data in `.frames/_components/*.tsx` or `_`-prefixed files — Frames ignores `_`-prefixed files/folders in the page switcher while still hot-reloading them.
+   - **Redesigning an existing view:** Keep the live app component untouched while exploring variants in `.frames/`. If you later refactor that live component in place and want a frozen "before" frame that won't mutate or break, snapshot it first with `frames screenshot` into `.frames/_snapshots/*.png` (and render it via `<img>`) or copy the baseline component into `.frames/_components/`.
    - If frames share context providers (TooltipProvider, QueryClient, router stub), put a default-exported wrapper in `.frames/_providers.tsx`; Frames wraps every frame with it automatically.
 
 4. **Write/edit a page in `.frames/<kebab-case>.tsx`:**

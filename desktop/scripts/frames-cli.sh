@@ -99,12 +99,44 @@ CMD="${1:-}"
 case "$CMD" in
   screenshot)
     shift
+    for arg in "$@"; do
+      if [ "$arg" = "--help" ] || [ "$arg" = "-h" ]; then
+        cat <<'HELP'
+Usage: frames screenshot [project-dir] [options]
+
+Options:
+  --page <page-id>         Page filename without extension (default: first page)
+  --frame <frame-id>       Capture a single frame instead of the full page
+  --block <block-id>       Close-up crop of a [data-frame-block] (defaults to 3x)
+  --selector <css>         Close-up crop of a CSS selector (defaults to 3x)
+  --pad <px>               Padding around --block / --selector crop (default: 16)
+  --theme <light|dark>     Theme to render (default: light)
+  --scale <number>         Device scale factor (default: 2, or 3 for crops)
+  -o, --output <path.png>  Output PNG path (required)
+HELP
+        exit 0
+      fi
+    done
     try_warm_socket screenshot "$@" || true
     run_headless_electron --screenshot "$@"
     exit $?
     ;;
   inspect)
     shift
+    for arg in "$@"; do
+      if [ "$arg" = "--help" ] || [ "$arg" = "-h" ]; then
+        cat <<'HELP'
+Usage: frames inspect [project-dir] [options]
+
+Options:
+  --page <page-id>         Page filename without extension (default: first page)
+  --frame <frame-id>       Inspect a single frame instead of the full page
+  --selector <css>         Measure matching elements and inter-element spacing
+  --theme <light|dark>     Theme to render (default: light)
+HELP
+        exit 0
+      fi
+    done
     try_warm_socket inspect "$@" || true
     run_headless_electron --frames-inspect "$@"
     exit $?

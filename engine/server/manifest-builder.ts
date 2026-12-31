@@ -58,7 +58,10 @@ function parseStaticPageMeta(absPath: string): {
   }
 }
 
-function getLatestHelperMtimeMs(framesDir: string): number {
+function getLatestHelperMtimeMs(
+  framesDir: string,
+  knownFileSigs?: Map<string, string>,
+): number {
   let latest = 0;
   if (!fs.existsSync(framesDir)) return latest;
   const walk = (dir: string, insideHelper: boolean) => {
@@ -70,8 +73,11 @@ function getLatestHelperMtimeMs(framesDir: string): number {
         walk(full, isHelper);
       } else if (isHelper && /\.(tsx|jsx|ts|js)$/.test(entry.name)) {
         try {
-          const m = fs.statSync(full).mtimeMs;
-          if (m > latest) latest = m;
+          const stat = fs.statSync(full);
+          if (knownFileSigs && !knownFileSigs.has(full)) {
+            knownFileSigs.set(full, `${stat.size}:${stat.mtimeMs}`);
+          }
+          if (stat.mtimeMs > latest) latest = stat.mtimeMs;
         } catch {
           // ignore
         }
@@ -93,7 +99,18 @@ export function buildManifestSpecs(
 } {
   const files = discoverFrameFiles(config.framesDir);
   const providersFile = findProvidersFile(config.framesDir);
-  const helperMtime = Math.trunc(getLatestHelperMtimeMs(config.framesDir));
+  const helperMtime = Math.trunc(getLatestHelperMtimeMs(config.framesDir, knownFileSigs));
+  if (knownFileSigs) {
+    const configPath = path.join(config.framesDir, "config.json");
+    if (!knownFileSigs.has(configPath)) {
+      try {
+        const stat = fs.statSync(configPath);
+        knownFileSigs.set(configPath, `${stat.size}:${stat.mtimeMs}`);
+      } catch {
+        knownFileSigs.set(configPath, "missing");
+      }
+    }
+  }
 
   const pages: ManifestPageSpec[] = files.map((absPath) => {
     const relPath = path.relative(config.framesDir, absPath).split(path.sep).join("/");

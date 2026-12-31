@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ViteDevServer } from "vite";
-import { discoverFrameFiles, findProvidersFile } from "./config.ts";
+import type { ModuleNode, ViteDevServer } from "vite";
+import { discoverFrameFiles, findProvidersFile, resolveFramesConfig } from "./config.ts";
 import type { ResolvedFramesConfig } from "./config.ts";
 import {
   buildManifestSpecs,
@@ -55,27 +55,82 @@ export async function handleCompileErrorRoute(
   }
 }
 
+function collectHelperFiles(framesDir: string): string[] {
+  const out: string[] = [];
+  if (!fs.existsSync(framesDir)) return out;
+  const walk = (dir: string, insideHelper: boolean) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const full = path.join(dir, entry.name);
+      const isHelper = insideHelper || entry.name.startsWith("_");
+      if (entry.isDirectory()) walk(full, isHelper);
+      else if (isHelper && /\.(tsx|jsx|ts|js)$/.test(entry.name)) out.push(full);
+    }
+  };
+  walk(framesDir, false);
+  return out;
+}
+
+/**
+ * Invalidate a module and every transitive importer with `isHmr = true` and stamp
+ * `lastHMRTimestamp` across the invalidated chain so Vite appends `?t=` to child
+ * `_components/*` imports (preventing Chromium's ES module cache from serving stale helpers).
+ */
+export function invalidateModuleTree(
+  devServer: ViteDevServer,
+  mod: ModuleNode,
+  timestamp = Date.now(),
+): void {
+  const invalidated = new Set<ModuleNode>();
+  devServer.moduleGraph.invalidateModule(mod, invalidated, timestamp, true);
+  for (const node of invalidated) {
+    node.lastHMRTimestamp = timestamp;
+  }
+}
+
 export async function handleSyncManifestRoute(
   res: ServerResponse,
   devServer: ViteDevServer,
-  config: ResolvedFramesConfig,
   resolvedProjectCssId: string,
   state: {
+    config: ResolvedFramesConfig;
     lastCssCacheKey: string;
     fileRevisions: Map<string, number>;
     knownFileSigs: Map<string, string>;
     helperRevision: number;
     onCssStats?: (stats: CssCompileStats) => void;
   },
-): Promise<string> {
+): Promise<void> {
   res.setHeader("Content-Type", "application/json");
+
+  // Reload .frames/config.json if edited on disk (e.g. tailwindSources added) so
+  // CSS recompiles live without restarting Frames.
+  const configPath = path.join(state.config.framesDir, "config.json");
+  let configSig = "missing";
+  try {
+    const stat = fs.statSync(configPath);
+    configSig = `${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    // config.json optional
+  }
+  const prevConfigSig = state.knownFileSigs.get(configPath);
+  if (prevConfigSig !== configSig) {
+    if (prevConfigSig !== undefined) {
+      state.config = resolveFramesConfig(state.config.projectRoot);
+    }
+    state.knownFileSigs.set(configPath, configSig);
+  }
 
   // Explicitly detect any on-disk change that FSEvents/chokidar has not delivered yet
   // so immediate write-then-screenshot calls never see stale Vite module transforms.
-  const files = discoverFrameFiles(config.framesDir);
-  const providersFile = findProvidersFile(config.framesDir);
-  if (providersFile) files.push(providersFile);
-  for (const absPath of files) {
+  const pageFiles = discoverFrameFiles(state.config.framesDir);
+  const providersFile = findProvidersFile(state.config.framesDir);
+  const helperFiles = new Set(collectHelperFiles(state.config.framesDir));
+  if (providersFile) helperFiles.add(providersFile);
+  const allFiles = [...pageFiles, ...helperFiles];
+  const now = Date.now();
+  let helperChanged = false;
+  for (const absPath of allFiles) {
     try {
       const stat = fs.statSync(absPath);
       const sig = `${stat.size}:${stat.mtimeMs}`;
@@ -83,10 +138,11 @@ export async function handleSyncManifestRoute(
       if (prev !== sig) {
         const mods = devServer.moduleGraph.getModulesByFile(absPath);
         if (mods) {
-          for (const mod of mods) devServer.moduleGraph.invalidateModule(mod);
+          for (const mod of mods) invalidateModuleTree(devServer, mod, now);
         }
         if (prev !== undefined) {
           state.fileRevisions.set(absPath, (state.fileRevisions.get(absPath) ?? 0) + 1);
+          if (helperFiles.has(absPath)) helperChanged = true;
         }
         state.knownFileSigs.set(absPath, sig);
       }
@@ -94,21 +150,23 @@ export async function handleSyncManifestRoute(
       // ignore missing
     }
   }
+  if (helperChanged) state.helperRevision += 1;
 
   let updatedCss: string | null = null;
-  const nextCssKey = computeProjectCssCacheKey(config);
+  const nextCssKey = computeProjectCssCacheKey(state.config);
   if (nextCssKey !== state.lastCssCacheKey) {
     try {
-      updatedCss = await compileProjectCss(config, resolvedProjectCssId, state.onCssStats);
+      updatedCss = await compileProjectCss(state.config, resolvedProjectCssId, state.onCssStats);
       const cssMod = devServer.moduleGraph.getModuleById(resolvedProjectCssId);
       if (cssMod) devServer.moduleGraph.invalidateModule(cssMod);
+      state.lastCssCacheKey = nextCssKey;
     } catch {
       // ignore transient CSS errors
     }
   }
 
   const specs = buildManifestSpecs(
-    config,
+    state.config,
     state.fileRevisions,
     state.helperRevision,
     state.knownFileSigs,
@@ -119,5 +177,4 @@ export async function handleSyncManifestRoute(
       ...(updatedCss !== null ? { css: updatedCss } : {}),
     }),
   );
-  return nextCssKey;
 }
