@@ -21,11 +21,15 @@ Use Frames to sketch and compare UI variations with a repository's real componen
    ```
    Creates `.frames/` and adds it to `.git/info/exclude` (never modifies tracked `.gitignore`).
 
-3. **Start from real components — don't invent mock shells:**
-   - Import real primitives from the repo (`uiComponents` returned by `frames context`) and mirror or import the real parent card/layout shell before drawing inside it.
-   - Put reusable exploration building blocks and mock data in `.frames/_components/*.tsx` or `_`-prefixed files — Frames ignores `_`-prefixed files/folders in the page switcher while still hot-reloading them.
-   - **Redesigning an existing view:** Keep the live app component untouched while exploring variants in `.frames/`. If you later refactor that live component in place and want a frozen "before" frame that won't mutate or break, snapshot it first with `frames screenshot` into `.frames/_snapshots/*.png` (and render it via `<img>`) or copy the baseline component into `.frames/_components/`.
+3. **Import only design-system primitives — keep explorations self-contained:**
+   - Import real UI primitives, Tailwind tokens, and icon libraries from the repo (`uiComponents` returned by `frames context`), and mirror the real parent card/layout shell before drawing inside it.
+   - **Never import live app copy JSON (`messages/*.json`), live `apps/*/public/*` assets, or feature-specific app components into `.frames/`.** Implementing a redesign in the live app deletes or reshapes those files and breaks your `.frames/` views. Instead:
+     - Inline mock copy and fixture data directly inside `.frames/` or `.frames/_components/*.tsx`.
+     - Copy static images/SVGs you need into `.frames/assets/` (or snapshot a baseline view with `frames screenshot` into `.frames/_snapshots/*.png` and render via `<img>`).
+     - Copy baseline feature components into `.frames/_components/` if you want a frozen "before" frame while refactoring the live component.
+   - Put reusable exploration building blocks in `.frames/_components/*.tsx` or `_`-prefixed files — Frames ignores `_`-prefixed files/folders in the page switcher while still hot-reloading them.
    - If frames share context providers (TooltipProvider, QueryClient, router stub), put a default-exported wrapper in `.frames/_providers.tsx`; Frames wraps every frame with it automatically.
+   - Once a redesign ships into the real app, delete or archive the finished `.frames/<page>.tsx` exploration rather than trying to keep it coupled to live app code.
 
 4. **Write/edit a page in `.frames/<kebab-case>.tsx`:**
    ```tsx

@@ -35,6 +35,30 @@ export function stripAnsi(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
+export function parseRuntimeErrorLocation(
+  stack: string | undefined,
+  projectRoot: string,
+  fallbackRelPath: string,
+): { file: string; line?: number; column?: number } {
+  if (stack) {
+    const normalizedRoot = projectRoot.split(path.sep).join("/").replace(/\/+$/, "");
+    const re = /\/@fs(\/[^?)\s]+?)(?:\?[^)\s]*)?:(\d+):(\d+)/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(stack)) !== null) {
+      const abs = match[1]!;
+      if (abs.includes("/node_modules/")) continue;
+      if (abs.startsWith(normalizedRoot + "/")) {
+        return {
+          file: abs.slice(normalizedRoot.length + 1),
+          line: Number(match[2]),
+          column: Number(match[3]),
+        };
+      }
+    }
+  }
+  return { file: `.frames/${fallbackRelPath}` };
+}
+
 function parseStaticPageMeta(absPath: string): {
   title: string | null;
   frameCount: number;
@@ -162,7 +186,25 @@ export function generateManifestModule(
     knownFileSigs,
   );
 
-  return `async function fetchCompileError(relPath, fallbackErr) {
+  const normalizedRoot = config.projectRoot.split(path.sep).join("/").replace(/\/+$/, "");
+
+  return `function parseRuntimeLocation(stack, relPath) {
+  if (typeof stack === "string") {
+    const rootPrefix = ${JSON.stringify(normalizedRoot + "/")};
+    const re = /\\/@fs(\\/[^?)\\s]+?)(?:\\?[^)\\s]*)?:(\\d+):(\\d+)/g;
+    let m;
+    while ((m = re.exec(stack)) !== null) {
+      const abs = m[1];
+      if (abs.includes("/node_modules/")) continue;
+      if (abs.startsWith(rootPrefix)) {
+        return { file: abs.slice(rootPrefix.length), line: Number(m[2]), column: Number(m[3]) };
+      }
+    }
+  }
+  return { file: ".frames/" + relPath };
+}
+
+async function fetchCompileError(relPath, fallbackErr) {
   try {
     const res = await fetch("/__frames/compile-error?file=" + encodeURIComponent(relPath));
     if (res.ok) {
@@ -172,8 +214,9 @@ export function generateManifestModule(
   } catch {
     // fall through
   }
+  const loc = parseRuntimeLocation(fallbackErr instanceof Error ? fallbackErr.stack : "", relPath);
   return {
-    file: ".frames/" + relPath,
+    ...loc,
     message: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
   };
 }

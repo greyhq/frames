@@ -24,27 +24,66 @@ export async function handleCompileErrorRoute(
 ): Promise<void> {
   res.setHeader("Content-Type", "application/json");
   const relFile = new URL(req.url ?? "", "http://127.0.0.1").searchParams.get("file") ?? "";
+  let currentFile = `.frames/${relFile}`;
   try {
     const absFile = path.resolve(config.framesDir, relFile);
     if (!absFile.startsWith(framesDirPrefix) || !fs.existsSync(absFile)) {
       res.statusCode = 404;
-      res.end(JSON.stringify({ file: `.frames/${relFile}`, message: "File not found" }));
+      res.end(JSON.stringify({ file: currentFile, message: "File not found" }));
       return;
     }
-    const existingMod = devServer.moduleGraph.getModuleById(absFile);
-    if (existingMod) devServer.moduleGraph.invalidateModule(existingMod);
-    await devServer.transformRequest(toViteFsPath(absFile));
+
+    const projectPrefix = config.projectRoot.endsWith(path.sep)
+      ? config.projectRoot
+      : config.projectRoot + path.sep;
+    const queue: Array<{ url: string; absPath: string }> = [
+      { url: toViteFsPath(absFile), absPath: absFile },
+    ];
+    const visited = new Set<string>([absFile]);
+
+    // Walk the page and its local transitive imports so a broken `_components/*`
+    // module reports its exact file, line, and missing import instead of a generic
+    // browser "Failed to fetch dynamically imported module" error.
+    while (queue.length > 0 && visited.size <= 80) {
+      const next = queue.shift()!;
+      currentFile = path.relative(config.projectRoot, next.absPath).split(path.sep).join("/");
+      const existingMod = devServer.moduleGraph.getModuleById(next.absPath);
+      if (existingMod) devServer.moduleGraph.invalidateModule(existingMod);
+      await devServer.transformRequest(next.url);
+
+      const transformed =
+        devServer.moduleGraph.getModuleById(next.absPath) ??
+        (await devServer.moduleGraph.getModuleByUrl(next.url));
+      if (!transformed) continue;
+      for (const child of transformed.importedModules) {
+        const childFile = child.file?.split("?")[0];
+        if (!childFile || visited.has(childFile)) continue;
+        if (!childFile.startsWith(projectPrefix) || childFile.includes(`${path.sep}node_modules${path.sep}`)) {
+          continue;
+        }
+        if (!/\.(tsx|jsx|ts|js|mjs|mts)$/.test(childFile)) continue;
+        visited.add(childFile);
+        queue.push({ url: toViteFsPath(childFile), absPath: childFile });
+      }
+    }
+
     res.end(JSON.stringify({ ok: true }));
   } catch (err) {
     const e = err as {
+      id?: string;
       message?: string;
       frame?: string;
       plugin?: string;
-      loc?: { line?: number; column?: number };
+      loc?: { file?: string; line?: number; column?: number };
     };
+    const rawErrFile = (e.loc?.file || e.id || "").split("?")[0];
+    const reportedFile =
+      rawErrFile && path.isAbsolute(rawErrFile) && rawErrFile.startsWith(config.projectRoot)
+        ? path.relative(config.projectRoot, rawErrFile).split(path.sep).join("/")
+        : currentFile;
     res.end(
       JSON.stringify({
-        file: `.frames/${relFile}`,
+        file: reportedFile,
         message: stripAnsi(e.message || String(err)),
         ...(typeof e.loc?.line === "number" ? { line: e.loc.line } : {}),
         ...(typeof e.loc?.column === "number" ? { column: e.loc.column } : {}),
