@@ -68,10 +68,15 @@ function requestPageLoad(pageId: string): void {
   if (pendingLoads.has(spec.importUrl)) return;
 
   pendingLoads.add(spec.importUrl);
-  const mySeq = updateSeq;
   void manifest.loadPageSpec(spec).then((page) => {
     pendingLoads.delete(spec.importUrl);
-    if (mySeq !== updateSeq) return;
+    const latestSpec = currentSpecs.find((s) => s.id === spec.id);
+    if (!latestSpec) return;
+    if (latestSpec.importUrl !== spec.importUrl) {
+      // A newer revision arrived while loading; re-request the latest revision.
+      requestPageLoad(spec.id);
+      return;
+    }
     loadedPageCache.set(spec.id, { importUrl: spec.importUrl, page });
     render();
   });
@@ -107,6 +112,14 @@ if (initialSpec) {
 render();
 
 if (import.meta.hot) {
+  // Frames handles all .frames/ additions, edits, deletes, and CSS updates over custom WS
+  // events; suppress Vite full-reloads so background agent file ops never reload or flash the canvas.
+  import.meta.hot.on("vite:beforeFullReload", (payload: { path?: string }) => {
+    if (payload && typeof payload === "object") {
+      payload.path = "/__frames_no_reload__.html";
+    }
+  });
+
   import.meta.hot.on("frames:css-update", (payload: { css?: string }) => {
     if (typeof payload?.css !== "string") return;
     const existing = document.querySelector<HTMLStyleElement>(
