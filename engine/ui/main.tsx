@@ -77,7 +77,16 @@ function requestPageLoad(pageId: string): void {
   });
 }
 
-// Pick ONLY the initial active page (from URL capture param, localStorage, or first page)
+function pickMostRecentSpec(specs: VirtualPageSpec[]): VirtualPageSpec | null {
+  if (specs.length === 0) return null;
+  let best = specs[0]!;
+  for (const spec of specs) {
+    if (spec.mtimeMs > best.mtimeMs) best = spec;
+  }
+  return best;
+}
+
+// Pick ONLY the initial active page (from URL capture param, localStorage, or most recently edited)
 // so startup never blocks on compiling dozens of untouched .frames/*.tsx files.
 const urlParams = new URLSearchParams(window.location.search);
 const savedPageId =
@@ -85,7 +94,7 @@ const savedPageId =
     ? (urlParams.get("page") ?? "")
     : (window.localStorage.getItem(`frames:page:${manifest.project.root}`) ?? "");
 const initialSpec =
-  currentSpecs.find((s) => s.id === savedPageId) ?? currentSpecs[0] ?? null;
+  currentSpecs.find((s) => s.id === savedPageId) ?? pickMostRecentSpec(currentSpecs);
 
 if (initialSpec) {
   const initialPage = await manifest.loadPageSpec(initialSpec);
@@ -121,7 +130,6 @@ if (import.meta.hot) {
   import.meta.hot.on("frames:pages-update", async (payload: PagesUpdatePayload) => {
     if (!payload || !Array.isArray(payload.pages)) return;
     const mySeq = ++updateSeq;
-    const prevIds = new Set(currentSpecs.map((s) => s.id));
 
     let nextProviders = currentProviders;
     const nextProvidersUrl = payload.providers?.importUrl ?? null;
@@ -139,11 +147,13 @@ if (import.meta.hot) {
       }
     }
 
-    // Only reload pages that were already loaded (or newly added files so auto-switch is instant).
+    // Only reload the currently selected page eagerly; evict stale cached modules for
+    // other pages so they compile lazily only if switched to (never compile throwaway pages).
+    const activeId = window.localStorage.getItem(`frames:page:${manifest.project.root}`) ?? "";
     const specsToReload = payload.pages.filter((spec) => {
+      if (spec.id !== activeId) return false;
       const cached = loadedPageCache.get(spec.id);
-      if (cached) return cached.importUrl !== spec.importUrl;
-      return !prevIds.has(spec.id);
+      return !cached || cached.importUrl !== spec.importUrl;
     });
 
     const reloaded = await Promise.all(
@@ -154,9 +164,12 @@ if (import.meta.hot) {
     );
     if (mySeq !== updateSeq) return;
 
-    const validIds = new Set(payload.pages.map((s) => s.id));
-    for (const id of Array.from(loadedPageCache.keys())) {
-      if (!validIds.has(id)) loadedPageCache.delete(id);
+    const specById = new Map(payload.pages.map((s) => [s.id, s]));
+    for (const [id, entry] of Array.from(loadedPageCache.entries())) {
+      const nextSpec = specById.get(id);
+      if (!nextSpec || entry.importUrl !== nextSpec.importUrl) {
+        loadedPageCache.delete(id);
+      }
     }
     for (const { spec, page } of reloaded) {
       loadedPageCache.set(spec.id, { importUrl: spec.importUrl, page });

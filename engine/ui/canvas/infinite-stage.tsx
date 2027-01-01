@@ -9,6 +9,7 @@ import {
   setCurrentStageZoom,
 } from "./stage-camera.ts";
 import type { FrameHitTarget, InfiniteStageHandle } from "./stage-camera.ts";
+import { createStagePerformanceController } from "./stage-culling.ts";
 import { useStageGestures } from "./use-stage-gestures.ts";
 
 export { hitTestFrameAt };
@@ -59,6 +60,7 @@ export function InfiniteStage({
   const gestureTimerRef = useRef<number | null>(null);
   const gesturingRef = useRef(false);
   const hasUserAdjustedRef = useRef(false);
+  const perfCtrlRef = useRef<ReturnType<typeof createStagePerformanceController> | null>(null);
 
   const endGesture = () => {
     if (gestureTimerRef.current !== null) {
@@ -68,24 +70,30 @@ export function InfiniteStage({
     if (!gesturingRef.current) return;
     gesturingRef.current = false;
     if (stageRef.current) stageRef.current.style.willChange = "";
+    perfCtrlRef.current?.updateCulling(cameraRef.current, true);
+    perfCtrlRef.current?.resumeAnimationsAfterGesture();
   };
 
   const bumpGesture = () => {
     if (!gesturingRef.current && stageRef.current) {
       gesturingRef.current = true;
       stageRef.current.style.willChange = "transform";
+      perfCtrlRef.current?.pauseAnimationsForGesture();
     }
     if (gestureTimerRef.current !== null) window.clearTimeout(gestureTimerRef.current);
-    gestureTimerRef.current = window.setTimeout(endGesture, 260);
+    gestureTimerRef.current = window.setTimeout(endGesture, 140);
   };
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const vp = viewportRef.current, st = stageRef.current, gr = gridRef.current;
+    if (vp && st && gr) perfCtrlRef.current = createStagePerformanceController(vp, st, gr);
+    return () => {
       endGesture();
+      perfCtrlRef.current?.dispose();
+      perfCtrlRef.current = null;
       if (flushRafRef.current !== null) cancelAnimationFrame(flushRafRef.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const cancelAnimations = () => {
     if (animRafRef.current !== null) cancelAnimationFrame(animRafRef.current);
@@ -107,6 +115,7 @@ export function InfiniteStage({
     const ty = snapPixels ? Math.round(y) : y;
     stage.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
     setCurrentStageZoom(zoom);
+    perfCtrlRef.current?.updateCulling(cameraRef.current, snapPixels);
 
     // Update --fr-zoom only on live note pin overlays (never on .fr-stage, where an
     // inherited custom property forces Blink style recalc across every frame node).
@@ -204,7 +213,7 @@ export function InfiniteStage({
     } else {
       cancelAnimations();
       cameraRef.current = next;
-      applyCameraToDom(false);
+      applyCameraToDom(true);
     }
   };
 
@@ -249,14 +258,7 @@ export function InfiniteStage({
     },
     setSafeInsets: (insets) => {
       const prev = safeInsetsRef.current;
-      if (
-        prev.top === insets.top &&
-        prev.leading === insets.leading &&
-        prev.bottom === insets.bottom &&
-        prev.trailing === insets.trailing
-      ) {
-        return;
-      }
+      if (prev.top === insets.top && prev.leading === insets.leading && prev.bottom === insets.bottom && prev.trailing === insets.trailing) return;
       safeInsetsRef.current = { ...insets };
       if (!hasUserAdjustedRef.current) fitToContent(false);
     },

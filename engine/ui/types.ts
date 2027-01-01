@@ -73,6 +73,7 @@ export interface SerializedPageSummary {
   title: string;
   folder: string;
   relPath: string;
+  mtimeMs: number;
   frameCount: number;
   frames: Array<{
     id: string;

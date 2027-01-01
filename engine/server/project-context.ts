@@ -147,29 +147,27 @@ function listSharedFrameFiles(framesDir: string): string[] {
   return shared;
 }
 
-function parsePageMetaFromSource(filePath: string): {
-  title: string | null;
-  frames: Array<{ id: string; title: string | null }>;
-} {
+function parsePageMetaFromSource(filePath: string) {
   try {
     const src = fs.readFileSync(filePath, "utf8");
-    const titleMatch = src.match(/export\s+const\s+title\s*=\s*["'`]([^"'`]+)["'`]/);
-    const title = titleMatch?.[1] ?? null;
-
+    const title = src.match(/export\s+const\s+title\s*=\s*["'`]([^"'`]+)["'`]/)?.[1] ?? null;
     const frames: Array<{ id: string; title: string | null }> = [];
     const framesBlock = src.match(/export\s+const\s+(?:frames|boards)\s*=\s*\[([\s\S]*?)\];/);
     if (framesBlock?.[1]) {
       const idRegex = /id\s*:\s*["'`]([^"'`]+)["'`](?:[\s\S]{0,180}?title\s*:\s*["'`]([^"'`]+)["'`])?/g;
       for (const m of framesBlock[1].matchAll(idRegex)) {
-        if (m[1]) {
-          frames.push({ id: m[1], title: m[2] ?? null });
-        }
+        if (m[1]) frames.push({ id: m[1], title: m[2] ?? null });
       }
     }
     return { title, frames };
   } catch {
     return { title: null, frames: [] };
   }
+}
+
+export interface FramesContextOptions {
+  pageId?: string;
+  compact?: boolean;
 }
 
 export interface FramesContextResult {
@@ -185,9 +183,9 @@ export interface FramesContextResult {
     frames: Array<{ id: string; title: string | null }>;
   }>;
   sharedFiles: string[];
-  uiComponents: string[];
+  uiComponents?: string[];
   namingIssues?: NamingIssue[];
-  conventions: {
+  conventions?: {
     naming: string;
     sharedHelpers: string;
     providersWrapper: string;
@@ -195,20 +193,27 @@ export interface FramesContextResult {
   };
   commands: {
     screenshot: string;
+    screenshotBatch: string;
     screenshotBlock: string;
     inspect: string;
   };
 }
 
-export function getFramesContext(projectDir: string): FramesContextResult {
+export function getFramesContext(
+  projectDir: string,
+  options: FramesContextOptions = {},
+): FramesContextResult {
   const config = resolveFramesConfig(projectDir);
   const files = discoverFrameFiles(config.framesDir);
-  const pages = files.map((full) => {
+  const allPages = files.map((full) => {
     const relPath = path.relative(config.framesDir, full).split(path.sep).join("/");
     const id = relPath.replace(/\.(tsx|jsx)$/, "");
     const meta = parsePageMetaFromSource(full);
     return { id, relPath, title: meta.title, frames: meta.frames };
   });
+  const pages = options.pageId
+    ? allPages.filter((p) => p.id === options.pageId)
+    : allPages;
 
   const namingIssues: NamingIssue[] = [];
   for (const page of pages) {
@@ -223,6 +228,7 @@ export function getFramesContext(projectDir: string): FramesContextResult {
     }
   }
 
+  const compact = Boolean(options.compact);
   return {
     projectName: config.projectName,
     projectRoot: config.projectRoot,
@@ -231,16 +237,21 @@ export function getFramesContext(projectDir: string): FramesContextResult {
     hasProviders: findProvidersFile(config.framesDir) !== null,
     pages,
     sharedFiles: listSharedFrameFiles(config.framesDir),
-    uiComponents: discoverUiComponentSpecifiers(config.projectRoot),
+    ...(!compact ? { uiComponents: discoverUiComponentSpecifiers(config.projectRoot) } : {}),
     ...(namingIssues.length > 0 ? { namingIssues } : {}),
-    conventions: {
-      naming: "Use unique kebab-case IDs for page filenames (.frames/<kebab-case>.tsx), frame.id, and data-frame-block (enforced by frames screenshot/inspect).",
-      sharedHelpers: "Put reusable exploration components/fixtures in .frames/_components/ or _-prefixed files (ignored by page switcher).",
-      providersWrapper: "Optional .frames/_providers.tsx default export automatically wraps every frame.",
-      blockHighlightAttr: 'Add data-frame-block="<kebab-case-id>" on sections for HMR glow, close-up --block captures, and frames inspect.',
-    },
+    ...(!compact
+      ? {
+          conventions: {
+            naming: "Use unique kebab-case IDs for page filenames (.frames/<kebab-case>.tsx), frame.id, and data-frame-block (enforced by frames screenshot/inspect).",
+            sharedHelpers: "Put reusable exploration components/fixtures in .frames/_components/ or _-prefixed files (ignored by page switcher).",
+            providersWrapper: "Optional .frames/_providers.tsx default export automatically wraps every frame.",
+            blockHighlightAttr: 'Add data-frame-block="<kebab-case-id>" on sections for HMR glow, close-up --block captures, and frames inspect.',
+          },
+        }
+      : {}),
     commands: {
       screenshot: `frames screenshot ${config.projectRoot} --page <pageId> --frame <frameId> --theme light -o /tmp/frame.png`,
+      screenshotBatch: `frames screenshot ${config.projectRoot} --page <pageId> --frames <id1,id2> --themes light,dark --sheet /tmp/sheet.png`,
       screenshotBlock: `frames screenshot ${config.projectRoot} --page <pageId> --frame <frameId> --block <blockId> --theme light -o /tmp/block.png`,
       inspect: `frames inspect ${config.projectRoot} --page <pageId> --frame <frameId> --theme light`,
     },

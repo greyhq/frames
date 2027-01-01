@@ -35,6 +35,7 @@ export async function loadHeadlessCapturePage(cli, prestartedEnginePromise) {
     page: cli.pageId,
     frame: cli.frameId,
     theme: cli.theme,
+    ...(cli.waitMs > 0 ? { wait: String(cli.waitMs) } : {}),
   });
   await win.loadURL(`${engine.ready.url}/?${params.toString()}`);
 
@@ -97,6 +98,9 @@ export function formatHeadlessErrorPayload(state, pageErrors) {
     ...(Array.isArray(details.issues) ? { issues: details.issues } : {}),
     ...(Array.isArray(details.availableFrames)
       ? { availableFrames: details.availableFrames }
+      : {}),
+    ...(Array.isArray(details.availablePages)
+      ? { availablePages: details.availablePages }
       : {}),
     ...(pageErrors.length > 0 ? { pageErrors } : {}),
   };

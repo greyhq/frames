@@ -82,6 +82,10 @@ export function GlassSelect({
   const wide = Math.max(TALL, Math.min(triggerWidth, menuWidth));
   const menu = menuWidth;
   const deep = layout.deep;
+  const maxMenuH =
+    typeof window !== "undefined" ? Math.max(240, Math.min(540, window.innerHeight - 84)) : 540;
+  const visibleDeep = Math.min(deep, maxMenuH);
+  const isScrollable = deep > visibleDeep;
   const dot = TALL / 4;
   const detached = menuOffsetY > 0;
 
@@ -98,15 +102,16 @@ export function GlassSelect({
   const hop = useMotionValue(0);
   const fog = useMotionValue(0);
   const lightY = useSteadySpring(layout.items[0]?.top ?? PAD, SLIDE);
+  const lightH = activeIndex >= 0 ? (layout.items[activeIndex]?.height ?? ROW_H) : ROW_H;
   const wideVal = useMotionValue(wide);
-  const deepVal = useMotionValue(deep);
+  const deepVal = useMotionValue(visibleDeep);
   const menuRef = useRef(menu);
   menuRef.current = menu;
-  const deepRef = useRef(deep);
-  deepRef.current = deep;
+  const deepRef = useRef(visibleDeep);
+  deepRef.current = visibleDeep;
 
   useEffect(() => { wideVal.set(wide); }, [wide, wideVal]);
-  useEffect(() => { deepVal.set(deep); }, [deep, deepVal]);
+  useEffect(() => { deepVal.set(visibleDeep); }, [visibleDeep, deepVal]);
 
   const seeded = (v: number, size: number) =>
     Math.max(mix((TALL / 2) * clamp01(v / 0.15), size, v), 1);
@@ -231,7 +236,10 @@ export function GlassSelect({
             style={{ x: menuX, y: menuY, width: menuW, height: menuH, borderRadius: ROUND, zIndex: 2 }}
             inert={isOpen ? undefined : true}
           >
-            <div className="fr-glass-select-clip">
+            <div
+              className="fr-glass-select-clip"
+              style={isScrollable ? { overflowY: "auto", overscrollBehavior: "contain" } : undefined}
+            >
               <motion.div
                 ref={listRef}
                 id={id}
@@ -244,7 +252,7 @@ export function GlassSelect({
                 onPointerDown={onRowPointerDown}
                 onKeyDown={onListKeyDown}
               >
-                <motion.span className="fr-glass-select-light" style={{ y: lightY, width: menu - 14, height: ROW_H }} data-on={activeIndex >= 0 ? "true" : undefined} />
+                <motion.span className="fr-glass-select-light" style={{ y: lightY, width: menu - 14, height: lightH }} data-on={activeIndex >= 0 ? "true" : undefined} />
                 <GlassSelectRows
                   id={id}
                   entries={entries}

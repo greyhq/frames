@@ -5,19 +5,14 @@ import type { Plugin, ViteDevServer } from "vite";
 import { resolveFramesConfig } from "./config.ts";
 import type { ResolvedFramesConfig } from "./config.ts";
 import type { LiveActivityEntry } from "../ui/types.ts";
+import { buildManifestSpecs, generateManifestModule } from "./manifest-builder.ts";
 import {
-  buildManifestSpecs,
-  generateManifestModule,
-} from "./manifest-builder.ts";
-import {
+  handleClientLogRoute,
   handleCompileErrorRoute,
   handleSyncManifestRoute,
   invalidateModuleTree,
 } from "./plugin-routes.ts";
-import {
-  compileProjectCss,
-  computeProjectCssCacheKey,
-} from "./project-css.ts";
+import { compileProjectCss, computeProjectCssCacheKey } from "./project-css.ts";
 import type { CssCompileStats } from "./project-css.ts";
 
 const VIRTUAL_MANIFEST_ID = "virtual:frames-manifest";
@@ -198,6 +193,10 @@ export function framesVitePlugin(initialConfig: ResolvedFramesConfig): Plugin {
 
       devServer.middlewares.use("/__frames/sync-manifest", (_req, res) => {
         void handleSyncManifestRoute(res, devServer, resolvedProjectCssId, state);
+      });
+
+      devServer.middlewares.use("/__frames/log", (req, res) => {
+        handleClientLogRoute(req, res);
       });
 
       if (perfEnabled) {

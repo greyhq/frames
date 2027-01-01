@@ -5,6 +5,7 @@ import { createWarmCaptureService } from "../lib/capture-service.mjs";
 import { parseCliArgs } from "../lib/cli-args.mjs";
 import { copyFramePngToClipboard } from "../lib/clipboard-capture.mjs";
 import { sleep, startEngine } from "../lib/engine-bridge.mjs";
+import { logEvent } from "../lib/logger.mjs";
 import {
   DESKTOP_DIR,
   getPreloadPath,
@@ -70,6 +71,11 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
     activeProjectRoot = started.ready.projectRoot;
     activeFramesDir = started.ready.framesDir;
     writeLastProject(activeProjectRoot);
+    logEvent("info", "desktop.engine.attached", {
+      project: activeProjectRoot,
+      url: started.ready.url,
+      version: currentVersion,
+    });
     activeCaptureService = createWarmCaptureService({
       engineUrl: started.ready.url,
       projectRoot: activeProjectRoot,
@@ -169,6 +175,28 @@ export async function runDesktopAppMode(cli, prestartedEnginePromise, pendingOpe
 
   mainWindow.once("ready-to-show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
+
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    logEvent("error", "desktop.renderer.crash", {
+      project: activeProjectRoot,
+      reason: details?.reason,
+      exitCode: details?.exitCode,
+    });
+    if (mainWindow && !mainWindow.isDestroyed() && activeEngine?.ready?.url) {
+      void mainWindow.loadURL(activeEngine.ready.url);
+    }
+  });
+  mainWindow.on("unresponsive", () => {
+    logEvent("warn", "desktop.renderer.unresponsive", { project: activeProjectRoot });
+  });
+  mainWindow.webContents.on("console-message", (event) => {
+    if (event.level === "error") {
+      logEvent("error", "desktop.renderer.console", {
+        project: activeProjectRoot,
+        message: String(event.message || "").slice(0, 500),
+      });
+    }
   });
 
   app.on("before-quit", () => {

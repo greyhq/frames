@@ -1,5 +1,6 @@
 import { BrowserWindow } from "electron";
 import { sleep } from "./engine-bridge.mjs";
+import { logEvent } from "./logger.mjs";
 import {
   makeWarmRenderJs,
   READ_CAPTURE_STATE_JS,
@@ -105,7 +106,11 @@ export function createWarmCaptureWindow(engineUrl) {
     });
     win = created;
     created.webContents.setFrameRate(60);
-    created.webContents.on("render-process-gone", () => {
+    created.webContents.on("render-process-gone", (_e, details) => {
+      logEvent("error", "capture.warm.crash", {
+        reason: details?.reason,
+        exitCode: details?.exitCode,
+      });
       if (win === created) reset();
     });
     created.on("closed", () => {
@@ -121,6 +126,7 @@ export function createWarmCaptureWindow(engineUrl) {
     };
     created.webContents.on("console-message", onBootConsole);
 
+    const bootStartedAt = Date.now();
     readyPromise = (async () => {
       try {
         await created.loadURL(`${engineUrl}/?capture=1&warm=1`);
@@ -131,7 +137,10 @@ export function createWarmCaptureWindow(engineUrl) {
           const ready = await created.webContents.executeJavaScript(
             `Boolean(window.__framesCapture && typeof window.__framesCapture.render === 'function')`,
           );
-          if (ready) return;
+          if (ready) {
+            logEvent("info", "capture.warm.boot", { durationMs: Date.now() - bootStartedAt });
+            return;
+          }
           await sleep(15);
         }
         const suffix = bootErrors.length > 0 ? `: ${bootErrors.join(" | ")}` : "";
@@ -152,7 +161,8 @@ export function createWarmCaptureWindow(engineUrl) {
     return created;
   }
 
-  async function renderOnce({ pageId, frameId, theme, strict }) {
+  async function renderOnce({ pageId, frameId, theme, strict, waitMs = 0 }) {
+    const t0 = Date.now();
     const w = await ensure();
     const pageErrors = [];
     const onConsole = (event) => {
@@ -161,7 +171,7 @@ export function createWarmCaptureWindow(engineUrl) {
     w.webContents.on("console-message", onConsole);
     try {
       const renderRes = await w.webContents.executeJavaScript(
-        makeWarmRenderJs({ pageId, frameId, theme, strict }),
+        makeWarmRenderJs({ pageId, frameId, theme, strict, waitMs }),
       );
       if (!renderRes?.ok) {
         const detail = renderRes?.error || pageErrors[0] || "Warm capture render failed";
@@ -170,6 +180,15 @@ export function createWarmCaptureWindow(engineUrl) {
         throw err;
       }
       const state = await w.webContents.executeJavaScript(READ_CAPTURE_STATE_JS);
+      logEvent("info", "capture.warm.render", {
+        pageId,
+        frameId,
+        theme,
+        waitMs,
+        durationMs: Date.now() - t0,
+        hasTarget: Boolean(state?.targetBox),
+        errorKind: state?.errorState?.kind || null,
+      });
       return { win: w, state, pageErrors };
     } finally {
       if (!w.isDestroyed()) {
@@ -181,7 +200,12 @@ export function createWarmCaptureWindow(engineUrl) {
   async function render(req) {
     try {
       return await renderOnce(req);
-    } catch {
+    } catch (err) {
+      logEvent("warn", "capture.warm.recover", {
+        pageId: req.pageId,
+        frameId: req.frameId,
+        error: err instanceof Error ? err.message : String(err),
+      });
       // Auto-recover from stale Vite dep hashes, full reloads, or crashed offscreen renderers
       // by recreating the warm capture window cleanly once before surfacing any error.
       reset();

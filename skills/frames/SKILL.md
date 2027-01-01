@@ -12,6 +12,8 @@ Use Frames to sketch and compare UI variations with a repository's real componen
 1. **Get full context in one call** before reading files or writing code:
    ```bash
    frames context <project-dir>
+   # Smaller payload once you already know the repo's UI components:
+   frames context <project-dir> --page <page-id> --compact
    ```
    This returns existing `.frames/` pages, frame IDs, shared helper files, whether `_providers.tsx` exists, and importable UI component specifiers (e.g. `@workspace/ui/components/*`).
 
@@ -57,10 +59,17 @@ Use Frames to sketch and compare UI variations with a repository's real componen
    - Edit `.frames/*.tsx` directly with your file editing tool rather than fragile regex/script patching.
 
 5. **Verify layout, spacing, and crisp alignment before presenting:**
-   - **Full frame in both themes (2× Retina):**
+   - **Batch capture + labeled contact sheet in one warm pass (no shell loops or ImageMagick needed):**
+     ```bash
+     # Capture multiple frames in light & dark into one labeled sheet (and optionally individual PNGs via --out-dir)
+     frames screenshot <project-dir> --page <page-id> --frames opt-a,opt-b,opt-c --themes light,dark --sheet /tmp/compare.png
+     # Or capture every frame on the page:
+     frames screenshot <project-dir> --page <page-id> --all --themes light,dark --out-dir /tmp/shots --sheet /tmp/all.png
+     ```
+     Pass `--wait <ms>` if you need to capture a later frame of an animation, or `--sheet-cols <n>` to control grid columns.
+   - **Single frame (2× Retina):**
      ```bash
      frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme light -o /tmp/frame-light.png
-     frames screenshot <project-dir> --page <page-id> --frame <frame-id> --theme dark -o /tmp/frame-dark.png
      ```
    - **Zoomed-in close-ups (3× Retina)** for intricate details (connector dots/lines, arrows, icon/text baselines, badges, tight borders) — never verify fine alignment from shrunk or tiled overview images:
      ```bash
@@ -72,4 +81,4 @@ Use Frames to sketch and compare UI variations with a repository's real componen
      frames inspect <project-dir> --page <page-id> --frame <frame-id> [--selector "<css>"]
      ```
      Returns frame `width × height`, every `[data-frame-block]` rect (`x, y, width, height, centerX, centerY, overflowsFrame`), and for `--selector` matches, exact `gapFromPrevY`, `stepFromPrevY`, and `gapFromPrevX`.
-   - Compile errors (invalid JSX/TSX) and runtime render errors fail fast (exit code 1) with structured JSON (`file`, `line`, `column`, `error`, `frame`) and never crash other pages in the desktop app.
+   - **Debugging:** Compile/runtime errors fail fast (exit code 1) with structured JSON (`file`, `line`, `column`, `error`, `frame`, `availablePages`/`availableFrames`). Inspect `frames logs --tail 50` if a capture or renderer behaves unexpectedly.

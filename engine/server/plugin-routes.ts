@@ -9,11 +9,42 @@ import {
   stripAnsi,
   toViteFsPath,
 } from "./manifest-builder.ts";
+import { appendStructuredLog } from "./logger.ts";
 import {
   compileProjectCss,
   computeProjectCssCacheKey,
 } from "./project-css.ts";
 import type { CssCompileStats } from "./project-css.ts";
+
+export function handleClientLogRoute(req: IncomingMessage, res: ServerResponse): void {
+  res.setHeader("Content-Type", "application/json");
+  if (req.method !== "POST") {
+    res.statusCode = 405;
+    res.end(JSON.stringify({ ok: false }));
+    return;
+  }
+  const chunks: Buffer[] = [];
+  req.on("data", (chunk: Buffer) => chunks.push(chunk));
+  req.on("end", () => {
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<
+        string,
+        unknown
+      >;
+      const level =
+        body.level === "error" || body.level === "warn" || body.level === "debug"
+          ? body.level
+          : "info";
+      const event = typeof body.event === "string" ? body.event : "ui.event";
+      const { level: _l, event: _e, ...rest } = body;
+      appendStructuredLog(level, event, rest);
+      res.end(JSON.stringify({ ok: true }));
+    } catch {
+      res.statusCode = 400;
+      res.end(JSON.stringify({ ok: false }));
+    }
+  });
+}
 
 export async function handleCompileErrorRoute(
   req: IncomingMessage,

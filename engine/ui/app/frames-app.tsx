@@ -21,6 +21,7 @@ import {
   createZoomStore,
   getPageTitle,
   normalizeFrames,
+  pickMostRecentPage,
 } from "./page-utils.ts";
 import { useFeedbackState } from "./use-feedback-state.ts";
 import { useFramesRuntime } from "./use-frames-runtime.ts";
@@ -54,8 +55,10 @@ export function FramesApp({
   const [selectedPageId, setSelectedPageId] = useState<string>(() => {
     const saved = window.localStorage.getItem(`frames:page:${project.root}`);
     if (saved && pages.some((p) => p.id === saved)) return saved;
-    return pages[0]?.id ?? "";
+    return pickMostRecentPage(pages)?.id ?? "";
   });
+
+  const lastRenderedPageRef = useRef<DiscoveredPage | null>(null);
 
   const [themeMode, setThemeMode] = useState<FrameThemeMode>(() => {
     const saved = window.localStorage.getItem(`frames:theme:${project.root}`);
@@ -68,10 +71,12 @@ export function FramesApp({
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const zoomStore = useMemo(() => createZoomStore(), []);
 
-  const activePage = useMemo(
-    () => (pages.length === 0 ? null : pages.find((p) => p.id === selectedPageId) ?? pages[0]!),
+  const matchedPage = useMemo(
+    () => (pages.length === 0 ? null : pages.find((p) => p.id === selectedPageId) ?? null),
     [pages, selectedPageId],
   );
+  if (matchedPage) lastRenderedPageRef.current = matchedPage;
+  const activePage = matchedPage ?? lastRenderedPageRef.current ?? pickMostRecentPage(pages);
   useEffect(() => {
     if (activePage && activePage.loaded === false) {
       onRequestPage?.(activePage.id);

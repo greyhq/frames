@@ -1,14 +1,63 @@
 import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  executeBatchScreenshot,
+  isBatchRequest,
+} from "../lib/batch-capture.mjs";
 import { makeSubtargetJs } from "../lib/capture-scripts.mjs";
-import { captureRegionPng } from "../lib/capture-window.mjs";
+import {
+  captureRegionPng,
+  createWarmCaptureWindow,
+} from "../lib/capture-window.mjs";
+import { startEngine } from "../lib/engine-bridge.mjs";
 import {
   formatHeadlessErrorPayload,
   loadHeadlessCapturePage,
 } from "./headless-loader.mjs";
 
 export async function runScreenshotMode(cli, prestartedEnginePromise) {
+  if (isBatchRequest(cli)) {
+    let engine = null;
+    let warmWindow = null;
+    try {
+      const projectDir = cli.projectDir ?? process.cwd();
+      engine = prestartedEnginePromise
+        ? await prestartedEnginePromise
+        : await startEngine(projectDir);
+      warmWindow = createWarmCaptureWindow(engine.ready.url);
+      const capturePngBuffer = async (opts) => {
+        const { win, state, pageErrors } = await warmWindow.render(opts);
+        if (!state) return { ok: false, error: pageErrors[0] || "Could not find #frames-capture-target in canvas" };
+        if (state.errorState) return formatHeadlessErrorPayload(state, pageErrors);
+        let box = state.targetBox;
+        if (opts.blockId || opts.selector) {
+          const sub = await win.webContents.executeJavaScript(
+            makeSubtargetJs(opts.blockId, opts.selector, opts.pad),
+          );
+          if (sub.error) return { ok: false, kind: "target-not-found", error: sub.error, availableBlocks: sub.availableBlocks };
+          box = sub.box;
+        }
+        const png = await captureRegionPng(win, box, state.targetBox, opts.scale || 2);
+        return { ok: true, box, png };
+      };
+      const out = await executeBatchScreenshot(cli, { warmWindow, capturePngBuffer });
+      warmWindow.reset();
+      await engine.stop();
+      (out.ok ? process.stdout : process.stderr).write(JSON.stringify(out) + "\n");
+      app.exit(out.ok ? 0 : 1);
+      return;
+    } catch (err) {
+      warmWindow?.reset();
+      if (engine) await engine.stop();
+      process.stderr.write(
+        JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }) + "\n",
+      );
+      app.exit(1);
+      return;
+    }
+  }
+
   if (!cli.outputPath) {
     process.stderr.write(
       JSON.stringify({ ok: false, error: "Missing --output <path.png>" }) + "\n",

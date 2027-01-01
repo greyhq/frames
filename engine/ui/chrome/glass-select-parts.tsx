@@ -80,7 +80,12 @@ export function GlassSelectRows({
                 </span>
               ) : null}
               {entry.icon}
-              <span className="fr-popover-page-title">{entry.label}</span>
+              <span className="fr-popover-page-text">
+                <span className="fr-popover-page-title">{entry.label}</span>
+                {entry.subtitle ? (
+                  <span className="fr-popover-page-sub">{entry.subtitle}</span>
+                ) : null}
+              </span>
             </span>
             <span className="fr-popover-page-meta">
               {entry.editing ? (

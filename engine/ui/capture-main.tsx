@@ -15,6 +15,7 @@ interface CaptureRenderRequest {
   frameId: string;
   theme: "light" | "dark";
   strict: boolean;
+  waitMs?: number;
 }
 
 interface SyncManifestResponse {
@@ -27,6 +28,12 @@ declare global {
   interface Window {
     __framesCapture?: {
       render: (req: CaptureRenderRequest) => Promise<void>;
+      listFrames: (pageId: string) => Promise<{
+        found: boolean;
+        frames: string[];
+        availablePages: string[];
+        compileError?: DiscoveredPage["compileError"];
+      }>;
     };
   }
 }
@@ -123,8 +130,9 @@ if (rootEl) {
       }
     }
 
-    const targetSpec =
-      currentSpecs.find((s) => s.id === req.pageId) ?? currentSpecs[0] ?? null;
+    const targetSpec = req.pageId
+      ? currentSpecs.find((s) => s.id === req.pageId) ?? null
+      : currentSpecs[0] ?? null;
     let loadedPages: DiscoveredPage[] = [];
     if (targetSpec) {
       const cached = pageCache.get(targetSpec.id);
@@ -146,6 +154,7 @@ if (rootEl) {
             key={renderSeq}
             project={manifest.project}
             pages={loadedPages}
+            availablePageIds={currentSpecs.map((s) => s.id)}
             Providers={currentProviders}
             pageId={req.pageId}
             frameId={req.frameId}
@@ -172,17 +181,56 @@ if (rootEl) {
     if (document.fonts?.ready) {
       await document.fonts.ready;
     }
+    const waitMs = Math.min(10_000, Math.max(0, Number(req.waitMs) || 0));
+    if (waitMs > 0) {
+      await new Promise<void>((r) => window.setTimeout(r, waitMs));
+    }
     await new Promise<void>((r) =>
       requestAnimationFrame(() => requestAnimationFrame(() => r())),
     );
     document.documentElement.dataset.captureReady = "1";
   }
 
+  async function listPageFrames(pageId: string) {
+    const res = await fetch("/__frames/sync-manifest");
+    if (res.ok) {
+      const data = (await res.json()) as SyncManifestResponse;
+      if (Array.isArray(data.pages)) currentSpecs = data.pages;
+    }
+    const availablePages = currentSpecs.map((s) => s.id);
+    const targetSpec = pageId
+      ? currentSpecs.find((s) => s.id === pageId) ?? null
+      : currentSpecs[0] ?? null;
+    if (!targetSpec) return { found: false, frames: [], availablePages };
+    const page = await manifest.loadPageSpec(targetSpec);
+    pageCache.set(targetSpec.id, { importUrl: targetSpec.importUrl, page });
+    if (page.compileError) {
+      return { found: true, frames: [], availablePages, compileError: page.compileError };
+    }
+    const mod = page.module;
+    const list = mod.frames ?? mod.boards;
+    const frames =
+      Array.isArray(list) && list.length > 0
+        ? list.map((f) => f.id)
+        : typeof mod.default === "function"
+          ? ["default"]
+          : [];
+    return { found: true, frames, availablePages };
+  }
+
   window.__framesCapture = {
     render: (req) => syncAndRender(req, true),
+    listFrames: (pageId) => listPageFrames(pageId),
   };
 
   if (import.meta.hot) {
+    // Warm capture syncs manifests and modules explicitly on each render() call;
+    // block Vite full-reloads so editing/deleting files never destroys WebFrame mid-capture.
+    import.meta.hot.on("vite:beforeFullReload", (payload: { path?: string }) => {
+      if (payload && typeof payload === "object") {
+        payload.path = "/__frames_capture_no_reload__.html";
+      }
+    });
     import.meta.hot.on("frames:css-update", (payload: { css?: string }) => {
       if (typeof payload?.css === "string") applyLiveCss(payload.css);
     });
@@ -199,6 +247,7 @@ if (rootEl) {
         frameId: params.get("frame") ?? "",
         theme: params.get("theme") === "dark" ? "dark" : "light",
         strict: params.get("strict") !== "0",
+        waitMs: Number(params.get("wait") ?? "0") || 0,
       },
       false,
     );

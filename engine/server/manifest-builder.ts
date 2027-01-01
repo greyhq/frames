@@ -204,7 +204,7 @@ export function generateManifestModule(
   return { file: ".frames/" + relPath };
 }
 
-async function fetchCompileError(relPath, fallbackErr) {
+async function fetchCompileError(relPath) {
   try {
     const res = await fetch("/__frames/compile-error?file=" + encodeURIComponent(relPath));
     if (res.ok) {
@@ -214,20 +214,35 @@ async function fetchCompileError(relPath, fallbackErr) {
   } catch {
     // fall through
   }
-  const loc = parseRuntimeLocation(fallbackErr instanceof Error ? fallbackErr.stack : "", relPath);
-  return {
-    ...loc,
-    message: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
-  };
+  return null;
 }
 
 export async function safeLoadModule(url, relPath) {
-  try {
-    const mod = await import(/* @vite-ignore */ url);
-    return { module: mod, compileError: null };
-  } catch (err) {
-    return { module: {}, compileError: await fetchCompileError(relPath, err) };
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const targetUrl = attempt === 0 ? url : url + (url.includes("?") ? "&" : "?") + "retry=" + attempt;
+    try {
+      const mod = await import(/* @vite-ignore */ targetUrl);
+      return { module: mod, compileError: null };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const serverErr = await fetchCompileError(relPath);
+      if (serverErr) return { module: {}, compileError: serverErr };
+      if (!/Failed to fetch dynamically imported module|Importing a module script failed/i.test(msg)) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+    }
   }
+  const loc = parseRuntimeLocation(lastErr instanceof Error ? lastErr.stack : "", relPath);
+  return {
+    module: {},
+    compileError: {
+      ...loc,
+      message: lastErr instanceof Error ? lastErr.message : String(lastErr),
+    },
+  };
 }
 
 export const providersSpec = ${JSON.stringify(providers)};

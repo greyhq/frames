@@ -7,6 +7,7 @@ import type {
   UpdateStatusPayload,
 } from "../types.ts";
 import type { InfiniteStageHandle } from "../canvas/stage-camera.ts";
+import { pickMostRecentPage } from "./page-utils.ts";
 
 interface FramesRuntimeOptions {
   projectRoot: string;
@@ -40,16 +41,28 @@ export function useFramesRuntime({
   const [activities, setActivities] = useState<LiveActivityEntry[]>([]);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusPayload | null>(null);
 
-  // Auto-switch to newly created pages in `.frames/` during live sessions.
-  const knownPageIdsRef = useRef<Set<string>>(new Set(pages.map((p) => p.id)));
+  // If the selected page disappears from `.frames/`, wait 1200ms (ignoring transient
+  // atomic saves/renames) before falling back to the most recently modified page.
   useEffect(() => {
-    const known = knownPageIdsRef.current;
-    const added = pages.filter((p) => !known.has(p.id));
-    knownPageIdsRef.current = new Set(pages.map((p) => p.id));
-    if (added.length > 0) {
-      setSelectedPageId(added[added.length - 1]!.id);
-    }
-  }, [pages, setSelectedPageId]);
+    if (disabled || !activePage || pages.length === 0) return;
+    if (pages.some((p) => p.id === activePage.id)) return;
+    const timer = window.setTimeout(() => {
+      const fallback = pickMostRecentPage(pages);
+      if (!fallback) return;
+      void fetch("/__frames/log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          level: "warn",
+          event: "ui.page.fallback",
+          from: activePage.id,
+          to: fallback.id,
+        }),
+      }).catch(() => {});
+      setSelectedPageId(fallback.id);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [activePage, disabled, pages, setSelectedPageId]);
 
   const canvasTone = themeMode === "dark" ? "dark" : "light";
 

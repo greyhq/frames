@@ -15,6 +15,7 @@ function parseArgs(argv: string[]) {
   let listMode = false;
   let initMode = false;
   let contextMode = false;
+  let compactMode = false;
   let activityAction: "start" | "clear" | null = null;
   let hookPhase: "pre" | "post" | null = null;
   let hookFilePath: string | undefined;
@@ -37,6 +38,8 @@ function parseArgs(argv: string[]) {
       initMode = true;
     } else if (arg === "--context") {
       contextMode = true;
+    } else if (arg === "--compact") {
+      compactMode = true;
     } else if (
       arg === "--activity" &&
       (argv[i + 1] === "start" || argv[i + 1] === "clear")
@@ -80,6 +83,7 @@ function parseArgs(argv: string[]) {
     listMode,
     initMode,
     contextMode,
+    compactMode,
     activityAction,
     hookPhase,
     hookFilePath,
@@ -101,7 +105,10 @@ async function main() {
   }
 
   if (args.contextMode) {
-    const result = getFramesContext(args.projectDir);
+    const result = getFramesContext(args.projectDir, {
+      pageId: args.pageId,
+      compact: args.compactMode,
+    });
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
   }

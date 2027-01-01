@@ -5,6 +5,7 @@ import type {
   SerializedPageSummary,
   UpdateStatusPayload,
 } from "../types.ts";
+import { formatRelativeTime } from "../app/page-utils.ts";
 import { FrostedSurface } from "./frosted-surface.tsx";
 import {
   CloseSmallIcon,
@@ -97,27 +98,57 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
   }, [activePageTitle]);
 
   const pageEntries = useMemo<GlassSelectEntry[]>(() => {
-    const grouped = new Map<string, SerializedPageSummary[]>();
-    for (const page of pages) {
-      const bucket = grouped.get(page.folder) ?? [];
-      bucket.push(page);
-      grouped.set(page.folder, bucket);
-    }
+    const now = Date.now();
+    const RECENT_WINDOW_MS = 30 * 60 * 1000;
+    const byRecency = [...pages].sort((a, b) => {
+      const aEditing = editingPageIds.has(a.id) ? 1 : 0;
+      const bEditing = editingPageIds.has(b.id) ? 1 : 0;
+      if (aEditing !== bEditing) return bEditing - aEditing;
+      return b.mtimeMs - a.mtimeMs;
+    });
+
+    const toItem = (page: SerializedPageSummary): GlassSelectEntry => {
+      const relTime = formatRelativeTime(page.mtimeMs, now);
+      const isEditing = editingPageIds.has(page.id);
+      const subtitle = relTime ? `${page.relPath} · ${relTime}` : page.relPath;
+      return {
+        kind: "item",
+        id: `page-${page.id}`,
+        label: page.title,
+        subtitle,
+        icon: <PageIcon />,
+        badge: page.frameCount > 0 ? String(page.frameCount) : undefined,
+        selected: page.id === activePageId,
+        editing: isEditing,
+        onSelect: () => onSelectPage(page.id),
+      };
+    };
+
+    const activeItems = byRecency.filter(
+      (p) => editingPageIds.has(p.id) || now - p.mtimeMs <= RECENT_WINDOW_MS,
+    );
+    const activeIds = new Set(activeItems.map((p) => p.id));
+    const olderItems = byRecency.filter((p) => !activeIds.has(p.id));
 
     const list: GlassSelectEntry[] = [];
-    for (const [folder, items] of grouped.entries()) {
-      list.push({ kind: "section", id: `sec-${folder || "root"}`, label: folder || projectName });
-      for (const page of items) {
+    if (activeItems.length > 0) {
+      list.push({ kind: "section", id: "sec-active", label: "Active & recent" });
+      for (const page of activeItems) list.push(toItem(page));
+    }
+    if (olderItems.length > 0) {
+      const grouped = new Map<string, SerializedPageSummary[]>();
+      for (const page of olderItems) {
+        const bucket = grouped.get(page.folder) ?? [];
+        bucket.push(page);
+        grouped.set(page.folder, bucket);
+      }
+      for (const [folder, items] of grouped.entries()) {
         list.push({
-          kind: "item",
-          id: `page-${page.id}`,
-          label: page.title,
-          icon: <PageIcon />,
-          badge: String(page.frameCount),
-          selected: page.id === activePageId,
-          editing: editingPageIds.has(page.id),
-          onSelect: () => onSelectPage(page.id),
+          kind: "section",
+          id: `sec-${folder || "root"}`,
+          label: folder || (activeItems.length > 0 ? "Earlier" : projectName),
         });
+        for (const page of items) list.push(toItem(page));
       }
     }
 
@@ -161,7 +192,7 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
           triggerAriaLabel={`${projectName} — Switch exploration`}
           triggerTitle={`${projectName} — Switch exploration (⌘K)`}
           triggerWidth={titleWidth}
-          menuWidth={286}
+          menuWidth={324}
           merge={20}
           open={pageMenuOpen}
           onOpenChange={onSetPageMenuOpen}

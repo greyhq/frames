@@ -9,6 +9,7 @@ export type GlassSelectEntry =
       kind: "item";
       id: string;
       label: string;
+      subtitle?: string;
       icon?: ReactNode;
       shortcut?: string;
       badge?: string;
@@ -76,9 +77,10 @@ export function computeSelectLayout(entries: GlassSelectEntry[]): SelectLayout {
       y += SEP_H;
     } else {
       const idx = items.length;
-      rows.push({ entry, top: y, height: ROW_H, itemIndex: idx });
-      items.push({ entry, top: y, height: ROW_H });
-      y += ROW_H;
+      const h = entry.subtitle ? 44 : ROW_H;
+      rows.push({ entry, top: y, height: h, itemIndex: idx });
+      items.push({ entry, top: y, height: h });
+      y += h;
     }
   }
   return { rows, items, deep: Math.max(TALL + 16, y + PAD) };
@@ -114,9 +116,11 @@ export function useSelectInteractions(opts: SelectInteractionOptions) {
   const findSpot = (event: { clientX: number; clientY: number }): number => {
     const node = groupRef.current;
     if (!node) return -1;
+    const clip = node.querySelector<HTMLElement>(".fr-glass-select-clip");
+    const scrollTop = clip ? clip.scrollTop : 0;
     const box = node.getBoundingClientRect();
     const scale = box.width / Math.max(1, node.offsetWidth);
-    return spotAt((event.clientX - box.left) / scale, (event.clientY - box.top) / scale);
+    return spotAt((event.clientX - box.left) / scale, (event.clientY - box.top) / scale + scrollTop);
   };
 
   const show = (keyed = false) => {

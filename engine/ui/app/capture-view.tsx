@@ -14,6 +14,7 @@ import type { NamingIssue } from "../canvas/validate.ts";
 interface CaptureViewProps {
   project: ProjectInfo;
   pages: DiscoveredPage[];
+  availablePageIds?: string[];
   Providers?: ComponentType<{ children: ReactNode }> | null;
   pageId: string;
   frameId: string;
@@ -48,6 +49,7 @@ function normalizeFrames(page: DiscoveredPage): FrameDefinition[] {
 export function CaptureView({
   project,
   pages,
+  availablePageIds,
   Providers = null,
   pageId,
   frameId,
@@ -57,8 +59,9 @@ export function CaptureView({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [blockIssues, setBlockIssues] = useState<NamingIssue[]>([]);
 
-  const targetPage =
-    pages.find((p) => p.id === pageId) ?? pages[0] ?? null;
+  const targetPage = pageId
+    ? pages.find((p) => p.id === pageId) ?? null
+    : pages[0] ?? null;
 
   const list = targetPage && !targetPage.compileError ? normalizeFrames(targetPage) : [];
   const targetFrame = frameId
@@ -94,12 +97,35 @@ export function CaptureView({
       const ids = Array.from(
         surface.querySelectorAll<HTMLElement>("[data-frame-block]"),
       ).map((el) => el.getAttribute("data-frame-block") ?? "");
-      found.push(...validateBlockIds(ids, fId, targetPage.id));
+      // Allow repeated inner block IDs when composing reusable components inside a frame;
+      // only block on invalid non-kebab/empty data-frame-block attributes.
+      found.push(
+        ...validateBlockIds(ids, fId, targetPage.id).filter(
+          (issue) => !issue.message.startsWith("Duplicate data-frame-block="),
+        ),
+      );
     }
     if (found.length > 0) {
       setBlockIssues(found);
     }
   }, [strict, targetPage, targetFrame?.id, staticIssues.length]);
+
+  if (pageId && !targetPage) {
+    const payload = {
+      error: `Page "${pageId}" not found in .frames/`,
+      page: pageId,
+      availablePages: availablePageIds ?? pages.map((p) => p.id),
+    };
+    return (
+      <div
+        className="fr-frame-error"
+        data-error-kind="page-not-found"
+        data-error-json={JSON.stringify(payload)}
+      >
+        {payload.error}
+      </div>
+    );
+  }
 
   if (targetPage?.compileError) {
     return (
@@ -118,6 +144,7 @@ export function CaptureView({
       error: `Frame "${frameId}" not found on page "${targetPage?.id ?? pageId}"`,
       page: targetPage?.id ?? pageId,
       availableFrames: list.map((f) => f.id),
+      ...(availablePageIds ? { availablePages: availablePageIds } : {}),
     };
     return (
       <div

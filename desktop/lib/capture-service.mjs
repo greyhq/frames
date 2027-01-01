@@ -5,9 +5,14 @@ import http from "node:http";
 import path from "node:path";
 import { makeInspectJs, makeSubtargetJs } from "./capture-scripts.mjs";
 import {
+  executeBatchScreenshot,
+  isBatchRequest,
+} from "./batch-capture.mjs";
+import {
   captureRegionPng,
   createWarmCaptureWindow,
 } from "./capture-window.mjs";
+import { logEvent } from "./logger.mjs";
 import { formatHeadlessErrorPayload } from "../modes/headless-loader.mjs";
 
 export function getControlSocketPath(projectRoot) {
@@ -35,12 +40,14 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
     pad = 16,
     theme = "light",
     scale = 2,
+    waitMs = 0,
     strict = true,
   }) {
     const { win: w, state, pageErrors } = await warmWindow.render({
       pageId,
       frameId,
       theme,
+      waitMs,
       strict,
     });
     if (!state) {
@@ -76,11 +83,21 @@ export function createWarmCaptureService({ engineUrl, projectRoot }) {
   };
 
   async function handleScreenshot(opts) {
+    if (isBatchRequest(opts)) {
+      return executeBatchScreenshot(opts, { warmWindow, capturePngBuffer });
+    }
     if (!opts.outputPath) return { ok: false, error: "Missing --output <path.png>" };
+    const t0 = Date.now();
     const res = await capturePngBuffer(opts);
     if (!res.ok) return res;
     fs.mkdirSync(path.dirname(opts.outputPath), { recursive: true });
     fs.writeFileSync(opts.outputPath, res.png);
+    logEvent("info", "capture.screenshot.done", {
+      pageId: opts.pageId || "",
+      frameId: opts.frameId || "",
+      theme: opts.theme || "light",
+      durationMs: Date.now() - t0,
+    });
     return {
       ok: true,
       output: opts.outputPath,
