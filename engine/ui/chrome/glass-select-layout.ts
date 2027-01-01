@@ -9,10 +9,8 @@ export type GlassSelectEntry =
       kind: "item";
       id: string;
       label: string;
-      subtitle?: string;
       icon?: ReactNode;
       shortcut?: string;
-      badge?: string;
       selected?: boolean;
       editing?: boolean;
       onSelect: () => void;
@@ -77,10 +75,9 @@ export function computeSelectLayout(entries: GlassSelectEntry[]): SelectLayout {
       y += SEP_H;
     } else {
       const idx = items.length;
-      const h = entry.subtitle ? 44 : ROW_H;
-      rows.push({ entry, top: y, height: h, itemIndex: idx });
-      items.push({ entry, top: y, height: h });
-      y += h;
+      rows.push({ entry, top: y, height: ROW_H, itemIndex: idx });
+      items.push({ entry, top: y, height: ROW_H });
+      y += ROW_H;
     }
   }
   return { rows, items, deep: Math.max(TALL + 16, y + PAD) };

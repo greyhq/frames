@@ -197,31 +197,11 @@
   min-width: 0;
 }
 
-.fr-popover-page-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.2;
-  gap: 2px;
-}
-
 .fr-popover-page-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 224px;
-}
-
-.fr-popover-page-sub {
-  font-size: 10.5px;
-  font-weight: 400;
-  color: inherit;
-  opacity: 0.56;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 224px;
-  font-variant-numeric: tabular-nums;
+  max-width: 214px;
 }
 
 .fr-popover-page-meta {

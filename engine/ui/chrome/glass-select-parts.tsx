@@ -80,18 +80,12 @@ export function GlassSelectRows({
                 </span>
               ) : null}
               {entry.icon}
-              <span className="fr-popover-page-text">
-                <span className="fr-popover-page-title">{entry.label}</span>
-                {entry.subtitle ? (
-                  <span className="fr-popover-page-sub">{entry.subtitle}</span>
-                ) : null}
-              </span>
+              <span className="fr-popover-page-title">{entry.label}</span>
             </span>
             <span className="fr-popover-page-meta">
               {entry.editing ? (
                 <span className="fr-popover-editing-label">Editing</span>
               ) : null}
-              {entry.badge ? <kbd>{entry.badge}</kbd> : null}
               {entry.shortcut ? <kbd>{entry.shortcut}</kbd> : null}
             </span>
           </div>

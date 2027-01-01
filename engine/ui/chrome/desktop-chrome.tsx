@@ -110,14 +110,12 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
     const toItem = (page: SerializedPageSummary): GlassSelectEntry => {
       const relTime = formatRelativeTime(page.mtimeMs, now);
       const isEditing = editingPageIds.has(page.id);
-      const subtitle = relTime ? `${page.relPath} · ${relTime}` : page.relPath;
       return {
         kind: "item",
         id: `page-${page.id}`,
         label: page.title,
-        subtitle,
         icon: <PageIcon />,
-        badge: page.frameCount > 0 ? String(page.frameCount) : undefined,
+        shortcut: isEditing ? undefined : relTime || undefined,
         selected: page.id === activePageId,
         editing: isEditing,
         onSelect: () => onSelectPage(page.id),
@@ -192,7 +190,7 @@ export function DesktopChrome(props: DesktopChromeProps): ReactElement {
           triggerAriaLabel={`${projectName} — Switch exploration`}
           triggerTitle={`${projectName} — Switch exploration (⌘K)`}
           triggerWidth={titleWidth}
-          menuWidth={324}
+          menuWidth={310}
           merge={20}
           open={pageMenuOpen}
           onOpenChange={onSetPageMenuOpen}
